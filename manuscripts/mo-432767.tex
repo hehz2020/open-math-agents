@@ -1,0 +1,122 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,amssymb,mathtools,microtype,enumitem}
+\usepackage[left=0.89in,right=0.89in,top=0.78in,bottom=0.78in,headheight=14pt,headsep=14pt]{geometry}
+\usepackage{xcolor,fancyhdr}
+\usepackage[bookmarks=false,colorlinks=true,urlcolor=inkblue,linkcolor=inkblue]{hyperref}
+\definecolor{inkblue}{HTML}{164660}
+\definecolor{faint}{HTML}{52636A}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\small\color{faint}Maximum conditional mutual information}\fancyhead[R]{\small\color{faint}MO 432767}
+\fancyfoot[R]{\small\color{faint}\thepage\,/\,3}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4.1pt plus .4pt}
+\setlength{\abovedisplayskip}{6pt plus 1pt}\setlength{\belowdisplayskip}{6pt plus 1pt}
+\setlength{\abovedisplayshortskip}{4pt}\setlength{\belowdisplayshortskip}{4pt}
+\newcommand{\hd}[1]{\par\vspace{5pt}{\large\bfseries\color{inkblue}#1}\par\nobreak}
+\newcommand{\step}[1]{\par\textbf{#1.}\enspace}
+\newcommand{\E}{\mathbb E}\newcommand{\Pp}{\mathbb P}
+\newcommand{\one}{\mathbf1}\newcommand{\R}{\mathbb R}
+\newcommand{\HH}{\mathsf H}\newcommand{\I}{\mathsf I}
+\newcommand{\spc}{\mathcal X}\newcommand{\spy}{\mathcal Y}
+\hypersetup{pdftitle={The maximum conditional mutual information for a fixed joint law},pdfsubject={Jiayun Wu's MathOverflow question 432767},pdfkeywords={conditional mutual information, bipartite matching, graph entropy, relative entropy}}
+\begin{document}
+{\fontsize{23}{26}\selectfont\bfseries\color{inkblue} The maximum conditional mutual\\information for a fixed joint law\par}
+\vspace{4pt}
+{\small\color{faint} Research note prepared for Hengzhi He \hfill 28 November 2026}
+\vspace{6pt}
+
+How much dependence can an auxiliary variable reveal about a pair with known joint law? Fix a probability law $P$ on $\spc\times\spy$. Let $S(P)$ be the supremum of $\I(X;Y\mid Z)$ over all extensions with $(X,Y)\sim P$. The choice of $Z$ may use extra randomness. Logarithms are natural. Jiayun Wu posed this question on MathOverflow. Denyven subsequently stated the row and column variational formula below in the LeftToSolve formalization. This note proves the formula mathematically and gives an optimal construction on finite alphabets.
+
+\hd{The value}
+Let $\spc,\spy$ be standard Borel spaces. Give their points nonnegative weights $r(x)$ and $c(y)$, supported on atoms of the respective marginals. The total weight is at most one. Then
+\begin{equation}
+ S(P)=\min_{\sum_x r(x)+\sum_y c(y)\leq1}
+       \int -\log\!\big(r(x)+c(y)\big)\,dP(x,y), \qquad -\log 0=+\infty .
+ \tag{1}\label{budget}
+\end{equation}
+The weights are measurable, and a minimizing pair exists. For finite alphabets there is also a maximizing $Z$. It labels a \emph{matching}, a set of possible pairs in which no two distinct pairs share either coordinate. Given the label, either coordinate determines the other.
+
+\hd{A binary pair has an explicit optimizer}
+For \emph{any} joint law on $\{0,1\}^2$, put $W=X\oplus Y$. Then
+\begin{equation}
+  S(P)=\HH(X,Y)-\HH(W)=\HH(X\mid W),\qquad Z=W\text{ attains the supremum}.
+  \tag{2}\label{binary}
+\end{equation}
+To see this, the finite formula \eqref{primal} on page 2 maximizes a coordinatewise increasing function of a matrix with row and column sums at most one. A $2\times2$ matrix of this form can be filled to a doubly stochastic one. If the total deficit is $d>0$, add the outer product of the row and column deficit vectors divided by $d$. Entries outside the support of $P$ can be used in this step because they have zero objective weight. The resulting matrix has common diagonal value $t$ and off-diagonal value $1-t$. With $s=\Pp(X=Y)$ the objective becomes
+\[
+  \HH(X,Y)+s\log t+(1-s)\log(1-t).
+\]
+Its maximum is at $t=s$, including $s=0,1$ by continuity. Given $W$, the bits determine one another, so $\I(X;Y\mid W)=\HH(X\mid W)=\HH(X,Y)-\HH(W)$.
+
+Independent fair bits gain $\log2$ nats upon observing their parity, despite $\I(X;Y)=0$. The marginal-entropy bound can also be strict. For independent $\mathrm{Bernoulli}(1/3)$ bits the optimum is $2h(1/3)-h(4/9)<h(1/3)$, where $h$ is binary entropy. Indeed $h$ strictly increases up to $1/2$.
+
+\vfill
+{\footnotesize\color{faint} Problem and statement\quad
+\href{https://mathoverflow.net/questions/432767/upper-bound-of-conditional-mutual-information}{Jiayun Wu, MathOverflow 432767}
+\quad$\cdot$\quad
+\href{https://github.com/lefttosolve2/open-math-agents/pull/20328}{Denyven, LeftToSolve statement PR \#20328}.}
+\newpage
+\hd{Finite alphabets and the maximizing auxiliary variable}
+Write $e=(i,j)$, $p_e=P(i,j)$ and $E=\{e:p_e>0\}$. Let $K$ consist of nonnegative arrays on $E$ with all row and column sums at most one. Treat entries off $E$ as zero. We first prove
+\begin{equation}
+   S(P)=\max_{a\in K}\sum_{e\in E}p_e\log(a_e/p_e)=:F(P).
+   \tag{3}\label{primal}
+\end{equation}
+An array that is small and strictly positive on $E$ is feasible. Compactness and upper semicontinuity therefore give a maximizer $a^*$ with $a_e^*>0$ on $E$.
+
+\step{Upper bound} For a conditional law $q=P_{XY\mid Z=z}$, denote its marginals by $q_{i+},q_{+j}$. Set
+\[
+ b_{ij}(q)=\frac{q_{ij}^2}{q_{i+}q_{+j}}\quad(q_{ij}>0),\qquad b_{ij}(q)=0\quad(q_{ij}=0).
+\]
+Since $q_{ij}\le q_{+j}$, each nonempty row sums to at most $\sum_j q_{ij}/q_{i+}=1$. The column bound follows by interchanging indices. Almost surely $q$ is supported on $E$, and $b(q)\in K$. The definition of mutual information gives $\I(q)=\sum_e q_e\log\big(b_e(q)/q_e\big)$. The function $(s,t)\mapsto s\log(t/s)$ is jointly concave, with value $0$ at $s=0$ and $-\infty$ when $s>0=t$. Jensen's inequality now gives
+\[
+ \E\,\I(q)\ \leq\ \sum_{e\in E}p_e\log\!\left(\frac{\E\,b_e(q)}{p_e}\right)\ \leq\ F(P).
+\]
+
+\step{Sharpness} The polytope $K$ is the convex hull of indicators $\one_M$ of matchings in the bipartite support graph. Indeed, with $A$ feasible, embed it in the doubly stochastic block matrix having diagonal blocks $A,A^\mathsf T$ and off-diagonal blocks equal to the diagonal matrices of the row and column deficits, respectively. Restrict a Birkhoff--von Neumann permutation decomposition to the $A$ block. Zero entries of $A$ occur in no positive-weight matching of the decomposition.
+
+For every matching $M$, the directional derivative of the objective at $a^*$ toward $\one_M$ is nonpositive. Thus $\sum_{e\in M}p_e/a_e^*\le1$. Choose a decomposition $a^*=\sum_M\lambda_M\one_M$. The $\lambda$-average of these sums is $\sum_e p_e=1$, hence each positive-weight matching gives equality. Draw $Z=M$ with probability $\lambda_M$ and use
+\[
+  \Pp((X,Y)=e\mid Z=M)=\one_{\{e\in M\}}\,p_e/a_e^* .
+\]
+This is a probability law with mixture $P$. On each matching the mutual information equals the entropy of the conditional pair. Averaging these entropies gives $\sum_e p_e\log(a_e^*/p_e)=F(P)$.
+
+\step{Row and column dual} For feasible $a,r,c$, Jensen gives
+\[
+ \sum_{e=(i,j)}p_e\log\frac{a_e(r_i+c_j)}{p_e}
+ \leq \log\sum_{e=(i,j)}a_e(r_i+c_j)\leq0 .
+\]
+This proves weak duality. The finite concave program \eqref{primal} has a strictly feasible positive point. Its optimality conditions supply nonnegative multipliers $r_i,c_j$ with $p_{ij}/a_{ij}^*=r_i+c_j$ on $E$. Complementary slackness gives $\sum_i r_i+\sum_j c_j=\sum_e a_e^*(r_i+c_j)=1$. These weights attain equality, proving \eqref{budget} on finite alphabets.
+
+\vfill
+{\footnotesize\color{faint} The matching-polytope formula is also $\HH(P)-H_G(P)$, where $H_G$ is K\"orner's graph entropy for the line graph of the support. See
+\href{https://www.renyi.hu/~simonyi/csklms.pdf}{Csisz\'ar, K\"orner, Lov\'asz, Marton and Simonyi, \emph{Combinatorica} 10 (1990), 27--40}.}
+\newpage
+\hd{Passage to standard Borel spaces}
+Choose nested finite partitions of $\spc$ and $\spy$ that separate points and generate their Borel $\sigma$-fields. For instance, successively refine by the first $m$ sets of a countable separating generator. Let $X_m,Y_m$ be the cell labels, $P_m$ their joint law and $S_m=S(P_m)$. All entropies below are interpreted via relative entropy, so infinite values are included.
+
+\step{Finite labels recover the supremum} A finite optimizer for $P_m$ can be lifted to the original pair. First draw $(X,Y)\sim P$, then draw $Z$ from the optimizer's conditional law given $(X_m,Y_m)$. Conditional data processing shows $S(P)\ge S_m$, and the same construction at any finer level gives $S_{m+1}\ge S_m$.
+
+Conversely, an admissible auxiliary law consists of a probability $\nu(dz)$ and a Markov kernel $Q_z$ with mixture $P$. For each $z$, mutual information is the relative entropy of $Q_z$ against the product of its marginals. Relative entropy increases to its full value along increasing finite $\sigma$-fields generating the product Borel $\sigma$-field. On cell labels the reference measure is exactly the product of the cell marginals. Hence $\I_{Q_z}(X_m;Y_m)\uparrow\I_{Q_z}(X;Y)$. The finite expressions are measurable functions of $z$. Monotone convergence and the finite result give
+\[
+ \int \I_{Q_z}(X;Y)\,\nu(dz)=
+ \lim_m \int\I_{Q_z}(X_m;Y_m)\,\nu(dz)\ \leq\ \sup_m S_m .
+\]
+Taking the supremum over all auxiliaries proves $S(P)=\sup_m S_m$.
+
+\step{Construct minimizing weights} Group the point weights of any admissible pair $r,c$ by level-$m$ cells. The grouped weights remain feasible, and at every point the denominator can only increase. By finite duality $S_m\le\int-\log(r+c)\,dP$, so $S(P)$ is at most the infimum in \eqref{budget}.
+
+For the reverse inequality select optimal finite weights at each level $n$. For every $j\le n$, sum these weights inside each level-$j$ cell. By compactness in finitely many coordinates at each level and a diagonal subsequence, these coarse weights converge simultaneously for all $j$ to $r_j(C),c_j(D)$. They satisfy the budget bound and each parent weight is the sum of its child weights. At fixed $j$ the grouped cost is at most $S_n$. Lower semicontinuity of $-\log$ on $[0,1]$, including its infinite value at zero, therefore gives
+\[
+ \sum_{C,D:\,P(C\times D)>0} P(C\times D)\big[-\log(r_j(C)+c_j(D))\big]\le S(P).
+\]
+Define $r(x)=\lim_j r_j(C_j(x))$ and $c(y)=\lim_j c_j(D_j(y))$. Both limits are decreasing limits of measurable nonnegative functions. Any two finite lists of distinct row points and distinct column points are separated within their respective partitions at a sufficiently fine common level. Their combined point weights thus sum to at most one. Taking the supremum over these lists gives the required total budget, and the positive supports are countable. Removing weights at nonatoms changes the cost only on a $P$-null set. Finally the costs along the cells increase to the pointwise cost of the limiting weights before this null modification. Monotone convergence gives $\int-\log(r+c)\,dP\le S(P)$, proving equality and attainment in \eqref{budget}.
+
+\step{Atomless marginals} If both marginals are atomless, all admissible weights vanish, and $S(P)=+\infty$. For independent uniforms this can already be seen by quantizing each into $m$ equiprobable cells and revealing the difference of their labels modulo $m$. The conditional mutual information of the labels is then $\log m$.
+
+\vfill
+{\footnotesize\color{faint} For relative entropy under refining partitions see
+\href{https://ee-www.stanford.edu/~gray/it.pdf}{R. M. Gray, \emph{Entropy and Information Theory}, Chapter 5}.
+The proof in this note has not been verified in Lean.}
+\end{document}
+
