@@ -2378,3 +2378,197 @@ theorem difficult_law {β : Type*} [Fintype β] [Nonempty β] (N K L : ℕ)
   linarith only [hprod, rc, sd p hp hp1, sd q hq hq1, bound p hp hp1, bound q hq hq1, sp]
 
 end CriticalSliced.Blocks
+
+
+/-! Apply the constructed moment-matching priors to the full finite experiment. -/
+namespace CriticalSliced.Blocks
+open Finset CriticalSliced.FixedSample
+
+theorem finite_minimax_lower (N K L : ℕ) (hK : 0 < K)
+    (ω δ : Fin L → ℝ) (hω : ∀ i, 0 < ω i) (hsum : ∑ i, ω i ≤ 1)
+    (hδ : ∀ i, 0 ≤ δ i) (hsmall : ∀ i, δ i ≤ ω i / 2)
+    (hscale : ∀ i, (N : ℝ) * (4 * (δ i)^2 / ω i) ≤ (K : ℝ) / 64)
+    (A : ℝ) (hA : 0 ≤ A)
+    (hclose : (L : ℝ) * (2 * Real.sqrt ((Real.exp (1/8)/8)^K)) ≤ 1/4)
+    (hconc : 2 * Real.sqrt (L : ℝ) ≤ (L : ℝ) * (3 / (25 * K : ℝ)) / 4)
+    (T : (Fin N → Outcome L) → ℝ) :
+    ∃ u : Fin L → ℝ, (∀ i, |u i| ≤ 1) ∧
+      3 * A * L / (100 * K) ≤
+        ∑ x, wordMass N (mass ω δ u) x * |T x - A * (∑ i, |u i|)| := by
+  classical
+  obtain ⟨s,t,p,q,hn,ht,hp,hq,hm,hgap⟩ := TranCritical.Stencil.matchedPriors K hK
+  have hs : s.Nonempty := by
+    by_contra he
+    rw [Finset.not_nonempty_iff_eq_empty.mp he] at hp
+    simp at hp
+  let : Nonempty ↥s := hs.to_subtype
+  have cv (f : TranCritical.Stencil.Atom → ℝ) :
+      (∑ j : ↥s, f (↑j)) = ∑ j ∈ s, f j := by
+    rw [Finset.univ_eq_attach, Finset.sum_attach]
+  obtain ⟨u,hu,hw⟩ := difficult_law (β := ↥s) N K L
+    (fun j => q j) (fun j => p j) (fun j => t j)
+    (fun j => (hn j).2) (fun j => (hn j).1)
+    ((cv q).trans hq) ((cv p).trans hp) (fun j => ht j j.2)
+    (fun k hk => by simpa only [cv (fun j => q j * (t j)^k),cv (fun j => p j * (t j)^k)]
+                    using (show (∑ j ∈ s, q j*(t j)^k) = _ from (hm k hk).symm))
+    ω δ hω hsum hδ hsmall hscale A (3/(25*K)) hA (by positivity)
+    (by simpa only [cv (fun j => p j*|t j|),cv (fun j => q j*|t j|)] using hgap)
+    hclose hconc T
+  refine ⟨u,hu,le_trans ?_ hw⟩
+  exact le_of_eq (by ring)
+end CriticalSliced.Blocks
+
+
+/-! The fixed comparison law can supply an independent sample of any size.
+Averaging over that sample transfers the bound to arbitrary two-sample estimators. -/
+namespace CriticalSliced.Blocks
+open Finset CriticalSliced.FixedSample
+
+theorem two_sample_minimax_lower {γ : Type*} [Fintype γ] (N K L : ℕ) (hK : 0 < K)
+    (ω δ : Fin L → ℝ) (hω : ∀ i, 0 < ω i) (hsum : ∑ i, ω i ≤ 1)
+    (hδ : ∀ i, 0 ≤ δ i) (hsmall : ∀ i, δ i ≤ ω i / 2)
+    (hscale : ∀ i, (N : ℝ) * (4 * (δ i)^2 / ω i) ≤ (K : ℝ) / 64)
+    (A : ℝ) (hA : 0 ≤ A)
+    (hclose : (L : ℝ) * (2 * Real.sqrt ((Real.exp (1/8)/8)^K)) ≤ 1/4)
+    (hconc : 2 * Real.sqrt (L : ℝ) ≤ (L : ℝ) * (3 / (25 * K : ℝ)) / 4)
+    (Q : γ → ℝ) (hQ : ∀ y, 0 ≤ Q y) (hQ1 : ∑ y, Q y = 1)
+    (T : (Fin N → Outcome L) → γ → ℝ) :
+    ∃ u : Fin L → ℝ, (∀ i, |u i| ≤ 1) ∧
+      3 * A * L / (100 * K) ≤ ∑ x, ∑ y,
+        wordMass N (mass ω δ u) x * Q y * |T x y - A * (∑ i, |u i|)| := by
+  classical
+  obtain ⟨u,hu,hr⟩ := finite_minimax_lower N K L hK ω δ hω hsum hδ hsmall hscale A hA
+    hclose hconc (fun x => ∑ y, Q y*T x y)
+  let C := A*(∑ i, |u i|)
+  refine ⟨u,hu,hr.trans (sum_le_sum fun x _ => ?_)⟩
+  have hx : 0 ≤ wordMass N (mass ω δ u) x :=
+    prod_nonneg fun j _ => mass_nonneg hsum hδ hsmall hu _
+  have eq : (∑ y, Q y*T x y)-C = ∑ y, Q y*(T x y-C) := by
+    simp only [mul_sub,sum_sub_distrib,← sum_mul,hQ1,one_mul]
+  change wordMass N (mass ω δ u) x * |(∑ y, Q y*T x y)-C| ≤ _
+  rw [eq]
+  calc
+    _ ≤ _ := mul_le_mul_of_nonneg_left (Finset.abs_sum_le_sum_abs _ _) hx
+    _ = _ := by
+      simp only [abs_mul,abs_of_nonneg (hQ _),mul_sum,mul_assoc,C]
+end CriticalSliced.Blocks
+
+
+/-! The endpoint p=1: equality of the cost in the statement and the integral of
+the absolute difference of the CDFs, including atoms and infinite first moments. -/
+namespace TranLayer
+open MeasureTheory Set
+open scoped ENNReal
+
+private noncomputable def linePart (a b t : ℝ) : ℝ≥0∞ := if a ≤ t ∧ t < b then 1 else 0
+
+private theorem linePart_meas {Ω : Type*} [MeasurableSpace Ω] {X Y : Ω → ℝ}
+    (hX : Measurable X) (hY : Measurable Y) :
+    Measurable (fun z : Ω × ℝ => linePart (X z.1) (Y z.1) z.2) :=
+  Measurable.ite ((measurableSet_le (hX.comp measurable_fst) measurable_snd).inter
+    (measurableSet_lt measurable_snd (hY.comp measurable_fst))) measurable_const measurable_const
+
+private theorem linePart_int (a b : ℝ) :
+    (∫⁻ t, linePart a b t) = ENNReal.ofReal (b-a) := by
+  have e : linePart a b = (Ico a b).indicator (fun _ => 1) := by
+    funext t; simp only [linePart,indicator,mem_Ico]
+  rw [e,lintegral_indicator_const measurableSet_Ico,one_mul,Real.volume_Ico]
+
+private theorem abs_parts (a b : ℝ) :
+    ENNReal.ofReal |a-b| = ENNReal.ofReal (a-b)+ENNReal.ofReal (b-a) := by
+  rcases le_total a b with h | h
+  · rw [ENNReal.ofReal_eq_zero.mpr (sub_nonpos.mpr h),zero_add,abs_of_nonpos (sub_nonpos.mpr h),neg_sub]
+  · rw [ENNReal.ofReal_eq_zero.mpr (sub_nonpos.mpr h),add_zero,abs_of_nonneg (sub_nonneg.mpr h)]
+
+theorem absolute_cost_crossings {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsFiniteMeasure μ]
+    {X Y : Ω → ℝ} (mX : Measurable X) (mY : Measurable Y) :
+    (∫⁻ ω, ENNReal.ofReal |X ω-Y ω| ∂μ) =
+      ∫⁻ t : ℝ, μ {ω | X ω ≤ t ∧ t < Y ω} + μ {ω | Y ω ≤ t ∧ t < X ω} := by
+  let f := fun (ω : Ω) (t : ℝ) => linePart (X ω) (Y ω) t + linePart (Y ω) (X ω) t
+  have hm : Measurable (Function.uncurry f) := (linePart_meas mX mY).add (linePart_meas mY mX)
+  have line (ω : Ω) : ENNReal.ofReal |X ω-Y ω| = ∫⁻ t, f ω t := by
+    have h : Measurable (linePart (X ω) (Y ω)) := Measurable.ite
+      ((measurableSet_le measurable_const measurable_id).inter (measurableSet_lt measurable_id measurable_const))
+      measurable_const measurable_const
+    rw [abs_parts,add_comm]
+    simp only [f,lintegral_add_left h,linePart_int]
+  simp_rw [line]
+  rw [lintegral_lintegral_swap hm.aemeasurable]
+  refine lintegral_congr fun t => ?_
+  have cut {A B : Ω → ℝ} (mA : Measurable A) (mB : Measurable B) :
+      MeasurableSet {ω | A ω ≤ t ∧ t < B ω} :=
+    (measurableSet_le mA measurable_const).inter (measurableSet_lt measurable_const mB)
+  have ind (A B : Ω → ℝ) (ω : Ω) : linePart (A ω) (B ω) t =
+      ({v | A v ≤ t ∧ t < B v} : Set Ω).indicator (fun _ => (1 : ℝ≥0∞)) ω := by
+    simp only [linePart,indicator,mem_ofPred_eq]
+  simp only [f,ind,lintegral_add_left (measurable_const.indicator (cut mX mY)),
+    lintegral_indicator_const (cut mX mY),lintegral_indicator_const (cut mY mX),one_mul]
+
+private theorem cdf_gap_lt_crossings {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    [IsFiniteMeasure μ] (X Y : Ω → ℝ) (t : ℝ) :
+    ENNReal.ofReal |μ.real {ω | X ω ≤ t}-μ.real {ω | Y ω ≤ t}| ≤
+      μ {ω | X ω ≤ t ∧ t < Y ω}+μ {ω | Y ω ≤ t ∧ t < X ω} := by
+  have dir (A B : Ω → ℝ) : ENNReal.ofReal (μ.real {ω | A ω ≤ t}-μ.real {ω | B ω ≤ t}) ≤
+      μ {ω | A ω ≤ t ∧ t < B ω} := by
+    rw [← ENNReal.ofReal_toReal (measure_ne_top μ _)]
+    exact ENNReal.ofReal_le_ofReal ((le_max_left _ _).trans (crossingLower μ A B t t))
+  rw [abs_parts]
+  exact add_le_add (dir X Y) (dir Y X)
+
+private theorem cdf_gap_eq_crossings {Ω : Type*} [LinearOrder Ω] [MeasurableSpace Ω]
+    (μ : Measure Ω) [IsFiniteMeasure μ] {X Y : Ω → ℝ}
+    (hX : Monotone X) (hY : Monotone Y) (mX : Measurable X) (mY : Measurable Y) (t : ℝ) :
+    ENNReal.ofReal |μ.real {ω | X ω ≤ t}-μ.real {ω | Y ω ≤ t}| =
+      μ {ω | X ω ≤ t ∧ t < Y ω}+μ {ω | Y ω ≤ t ∧ t < X ω} := by
+  have dir {A B : Ω → ℝ} (hA : Monotone A) (hB : Monotone B) (mB : Measurable B) :
+      ENNReal.ofReal (μ.real {ω | A ω ≤ t}-μ.real {ω | B ω ≤ t}) = μ {ω | A ω ≤ t ∧ t < B ω} := by
+    rw [← ENNReal.ofReal_toReal (measure_ne_top μ _)]
+    change _ = ENNReal.ofReal (μ.real _)
+    rw [crossingHinge μ hA hB mB]
+    simp [ENNReal.ofReal_max]
+  rw [abs_parts,dir hX hY mY,dir hY hX mX]
+
+private theorem cdfLaw {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) {A : Ω → ℝ}
+      (mA : Measurable A) (t : ℝ) : (ν.map A).real (Iic t) = ν.real {ω | A ω ≤ t} :=
+    map_measureReal_apply mA measurableSet_Iic
+
+theorem transportPower_one_eq_cdf (P Q : Measure ℝ) [IsProbabilityMeasure P] [IsProbabilityMeasure Q] :
+    OMA.S_arxiv_2610_12740.transportPower 1 P Q =
+      ∫⁻ t : ℝ, ENNReal.ofReal |P.real (Iic t)-Q.real (Iic t)| := by
+  let μ : Measure TranQuantile.OpenUnit := volume
+  let X := TranQuantile.quantile P
+  let Y := TranQuantile.quantile Q
+  have mX := TranQuantile.quantile_measurable P
+  have mY := TranQuantile.quantile_measurable Q
+  unfold OMA.S_arxiv_2610_12740.transportPower
+  simp only [ENNReal.rpow_one]
+  apply le_antisymm
+  · let M := μ.map (fun ω => (X ω,Y ω))
+    have marg : M.fst = P ∧ M.snd = Q :=
+      ⟨(Measure.fst_map_prodMk mY).trans (TranQuantile.quantile_law P),
+       (Measure.snd_map_prodMk mX).trans (TranQuantile.quantile_law Q)⟩
+    refine (iInf_le _ (⟨M,marg⟩ : {γ : Measure (ℝ × ℝ) // γ.fst = P ∧ γ.snd = Q})).trans ?_
+    change (∫⁻ z : ℝ × ℝ, ENNReal.ofReal |z.1-z.2| ∂μ.map (fun ω => (X ω,Y ω))) ≤ _
+    rw [lintegral_map (by fun_prop) (mX.prodMk mY),absolute_cost_crossings μ mX mY]
+    apply lintegral_mono
+    intro t
+    dsimp only
+    rw [← cdf_gap_eq_crossings μ (TranQuantile.quantile_monotone P) (TranQuantile.quantile_monotone Q) mX mY t]
+    rw [← cdfLaw μ mX t,← cdfLaw μ mY t]
+    exact le_of_eq (by rw [show μ.map X=P from TranQuantile.quantile_law P, show μ.map Y=Q from TranQuantile.quantile_law Q])
+  · apply le_iInf
+    intro γ
+    have : IsFiniteMeasure γ.val := ⟨by
+      rw [← γ.val.fst_univ,γ.property.1]; exact measure_lt_top _ _⟩
+    rw [absolute_cost_crossings γ.val measurable_fst measurable_snd]
+    apply lintegral_mono
+    intro t
+    have P' : γ.val.map Prod.fst=P := γ.property.1
+    have Q' : γ.val.map Prod.snd=Q := γ.property.2
+    have e₁ := (congrArg (fun ν : Measure ℝ => ν.real (Iic t)) P').symm.trans (cdfLaw γ.val measurable_fst t)
+    have e₂ := (congrArg (fun ν : Measure ℝ => ν.real (Iic t)) Q').symm.trans (cdfLaw γ.val measurable_snd t)
+    dsimp only at e₁ e₂ ⊢
+    rw [e₁,e₂]
+    exact cdf_gap_lt_crossings γ.val Prod.fst Prod.snd t
+
+end TranLayer
