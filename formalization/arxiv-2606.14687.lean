@@ -1,3 +1,11 @@
+import Mathlib.LinearAlgebra.Matrix.Determinant.Basic
+import Mathlib.Algebra.MvPolynomial.Equiv
+import Mathlib.Algebra.Polynomial.Roots
+import Mathlib.Topology.Algebra.MvPolynomial
+import Mathlib.MeasureTheory.Constructions.Pi
+import Mathlib.LinearAlgebra.Matrix.Block
+import Mathlib.Tactic
+import Mathlib.LinearAlgebra.Matrix.NonsingularInverse
 import OMAStatements.S_arxiv_2606_14687
 import Mathlib.Data.Matrix.Basis
 import Mathlib.LinearAlgebra.Matrix.Symmetric
@@ -2186,5 +2194,279 @@ theorem project_covariance_bound [Nonempty ι] (e : ι ⊕ ι ≃ Fin d) (r : Fi
   simp only [pair]
   rw [r.sum_comp (fun u => (pairing (gaussianCoefficient u) (B.submatrix e e))^2)]
   simpa only [submatrix_apply,pull_sum e (fun i j => B i j^2)] using h
+
+end SpikePhase.Cov
+
+
+namespace SpikePhase
+open MeasureTheory MvPolynomial ProbabilityTheory
+
+/-- One deterministic witness suffices to rule out a polynomial degeneracy
+almost surely for independent atomless coordinates. -/
+theorem polynomial_nonzero_ae (μ : Measure ℝ) [IsProbabilityMeasure μ] [NullSingletonClass μ]
+    (n : ℕ) (P : MvPolynomial (Fin n) ℝ) (v : Fin n → ℝ) (hv : eval v P ≠ 0) :
+    ∀ᵐ x ∂Measure.pi (fun _ : Fin n => μ), eval x P ≠ 0 := by
+  classical
+  induction n with
+  | zero =>
+    exact Filter.Eventually.of_forall fun x => Subsingleton.elim x v ▸ hv
+  | succ n ih =>
+    let F := finSuccEquiv ℝ n P
+    let t := Fin.tail v
+    have ep (x : Fin n → ℝ) (a : ℝ) :
+        eval (Fin.cons a x) P = ((F.map (eval x)).eval a) := eval_eq_eval_mv_eval' x a P
+    have hf : F.map (eval t) ≠ 0 := by
+      intro h
+      apply hv
+      rw [← Fin.cons_self_tail v,ep,h,Polynomial.eval_zero]
+    obtain ⟨k,hk⟩ : ∃ k, (F.map (eval t)).coeff k ≠ 0 := by
+      by_contra! h
+      exact hf (Polynomial.ext fun k => by simp [h])
+    rw [Polynomial.coeff_map] at hk
+    have htail := ih (F.coeff k) t hk
+    have mp := measurePreserving_piFinSuccAbove (fun _ : Fin (n+1) => μ) 0
+    let ok := fun a (x : Fin n → ℝ) => eval (Fin.cons a x) P ≠ 0
+    have meas : MeasurableSet {z : ℝ × (Fin n → ℝ) | ok z.1 z.2} := by
+      have mc : Measurable (fun z : ℝ × (Fin n → ℝ) => (Fin.cons z.1 z.2 : Fin (n+1) → ℝ)) := by
+        apply measurable_pi_iff.mpr
+        intro i
+        cases i using Fin.cases with
+        | zero => simpa using (measurable_fst : Measurable (Prod.fst : ℝ × (Fin n → ℝ) → ℝ))
+        | succ j => simpa [Function.comp_def] using (measurable_pi_apply j).comp (measurable_snd : Measurable (Prod.snd : ℝ × (Fin n → ℝ) → _))
+      exact (measurableSet_eq_fun (P.continuous_eval.measurable.comp mc) measurable_const).compl
+    have tailFirst : ∀ᵐ x ∂Measure.pi (fun _ : Fin n => μ), ∀ᵐ a ∂μ, ok a x := by
+      filter_upwards [htail] with x h
+      have hn : F.map (eval x) ≠ 0 := by
+        intro z
+        apply h
+        simpa only [Polynomial.coeff_map,Polynomial.coeff_zero] using congrArg (fun p : Polynomial ℝ => p.coeff k) z
+      have hnull := (Polynomial.finite_setOfPred_isRoot hn).measure_zero (μ := μ)
+      simpa only [ok,ep,Polynomial.IsRoot] using (show ∀ᵐ a ∂μ, ¬ (F.map (eval x)).IsRoot a from
+        ae_iff.mpr (by simpa using hnull))
+    have hprod := (Measure.ae_prod_iff_ae_ae meas).mpr ((Measure.ae_ae_comm meas).mpr tailFirst)
+    have h := mp.quasiMeasurePreserving.ae hprod
+    filter_upwards [h] with x hx
+    change eval (Fin.cons (x 0) (fun i : Fin n => x ((0 : Fin (n+1)).succAbove i))) P ≠ 0 at hx
+    simp only [Fin.zero_succAbove] at hx
+    change eval (Fin.cons (x 0) (Fin.tail x)) P ≠ 0 at hx
+    rwa [Fin.cons_self_tail] at hx
+/-- A square polynomial matrix which is invertible at one noise value is
+nonsingular almost surely for the standard Gaussian coordinates. -/
+theorem gaussian_determinant_nonzero {ι : Type*} [Fintype ι] [DecidableEq ι] (n : ℕ)
+    (A : Matrix ι ι (MvPolynomial (Fin n) ℝ)) (v : Fin n → ℝ)
+    (hv : (A.map (eval v)).det ≠ 0) :
+    ∀ᵐ x ∂Measure.pi (fun _ : Fin n => gaussianReal 0 1), (A.map (eval x)).det ≠ 0 := by
+  let : NullSingletonClass (gaussianReal 0 1) := nullSingletonClass_gaussianReal one_ne_zero
+  have eq (x : Fin n → ℝ) : eval x A.det = (A.map (eval x)).det := (eval x).map_det A
+  simpa only [eq] using polynomial_nonzero_ae (gaussianReal 0 1) n A.det v ((eq v).symm ▸ hv)
+
+/-- For a linear Gaussian matrix family, arbitrary prescribed powers of
+the noise applied to deterministic seed columns generically span as soon
+as one set of coefficients gives a nonsingular matrix. Multiple seeds
+allow the real and imaginary coordinates of the Hermitian model. -/
+theorem gaussian_krylov_nonzero {ι : Type*} [Fintype ι] [DecidableEq ι]
+    (n : ℕ) (A : Fin n → Matrix ι ι ℝ) (power : ι → ℕ) (seed : ι → ι → ℝ)
+    (v : Fin n → ℝ)
+    (hv : (Matrix.of fun i j => (((∑ h, v h • A h)^power j).mulVec (seed j)) i).det ≠ 0) :
+    ∀ᵐ x ∂Measure.pi (fun _ : Fin n => gaussianReal 0 1),
+      (Matrix.of fun i j => (((∑ h, x h • A h)^power j).mulVec (seed j)) i).det ≠ 0 := by
+  classical
+  let G : Matrix ι ι (MvPolynomial (Fin n) ℝ) := fun i j =>
+    ∑ h, X h * C (A h i j)
+  let B : Matrix ι ι (MvPolynomial (Fin n) ℝ) := fun i j =>
+    ((G^power j).mulVec (fun a => C (seed j a))) i
+  have g (x : Fin n → ℝ) : G.map (eval x) = ∑ h, x h • A h := by
+    ext i j
+    change eval x (∑ h, X h * C (A h i j)) = _
+    simp [Matrix.sum_apply,Matrix.smul_apply]
+  have b (x : Fin n → ℝ) : B.map (eval x) =
+      Matrix.of fun i j => (((∑ h, x h • A h)^power j).mulVec (seed j)) i := by
+    ext i j
+    change eval x (((G^power j).mulVec (fun a => C (seed j a))) i) = _
+    simp only [RingHom.map_mulVec,Matrix.map_pow,g,Function.comp_def,eval_C,Matrix.of_apply]
+  simpa only [b] using gaussian_determinant_nonzero n B v (by rwa [b])
+
+end SpikePhase
+
+
+namespace SpikePhase
+open Matrix Finset
+
+/-- For an upper Hessenberg matrix with unit first subdiagonal, the Krylov
+matrix of the first coordinate is upper triangular with unit diagonal. -/
+theorem hessenberg_krylov_det {n : ℕ} (H : Matrix (Fin n) (Fin n) ℝ)
+    (below : ∀ i j : Fin n, j.val+1 < i.val → H i j=0)
+    (edge : ∀ i j : Fin n, j.val+1 = i.val → H i j=1) :
+    (Matrix.of fun i j : Fin n => ((H^j.val).mulVec (fun a => if a.val=0 then 1 else 0)) i).det=1 := by
+  let v : Fin n → ℝ := fun a => if a.val=0 then 1 else 0
+  have front (k : ℕ) (i : Fin n) (hi : k ≤ i.val) :
+      ((H^k).mulVec v) i = if i.val=k then 1 else 0 := by
+    induction k generalizing i with
+    | zero => simp [v]
+    | succ k ih =>
+      let j : Fin n := ⟨k,by omega⟩
+      rw [pow_succ',← Matrix.mulVec_mulVec]
+      change (∑ t, H i t * ((H^k).mulVec v) t) = _
+      rw [sum_eq_single j]
+      · have hj : j.val=k := rfl
+        rw [ih j (by omega),if_pos hj,mul_one]
+        by_cases eq : i.val=k+1
+        · rw [if_pos eq]; exact edge i j (by omega)
+        · rw [if_neg eq]; exact below i j (by omega)
+      · intro t _ hne
+        by_cases ht : t.val < k
+        · rw [below i t (by omega),zero_mul]
+        · rw [ih t (by omega),if_neg (fun he => hne (Fin.ext he)),mul_zero]
+      · simp
+  let B := Matrix.of fun i j : Fin n => ((H^j.val).mulVec v) i
+  change B.det = 1
+  have upper : B.IsUpperTriangular := by
+    intro i j h
+    change j.val < i.val at h
+    change ((H^j.val).mulVec v) i=0
+    rw [front _ _ (by exact Nat.le_of_lt h),if_neg (by omega)]
+  rw [Matrix.det_of_isUpperTriangular upper]
+  apply prod_eq_one
+  intro i _
+  change ((H^i.val).mulVec v) i=1
+  rw [front _ _ le_rfl,if_pos rfl]
+
+/-- The real symmetric adjacency matrix of a path gives an explicit witness. -/
+theorem path_krylov_det (n : ℕ) :
+    let H : Matrix (Fin n) (Fin n) ℝ := fun i j => if i.val+1=j.val ∨ j.val+1=i.val then 1 else 0
+    (Matrix.of fun i j : Fin n => ((H^j.val).mulVec (fun a => if a.val=0 then 1 else 0)) i).det=1 := by
+  apply hessenberg_krylov_det
+  · intro i j h; exact if_neg (by omega)
+  · intro i j h; exact if_pos (Or.inr h)
+end SpikePhase
+
+
+namespace SpikePhase
+open Matrix
+variable {ι : Type*} [Fintype ι] [DecidableEq ι]
+
+theorem eigenvector_hits_seed (H : Matrix ι ι ℝ) (sym : H.transpose=H)
+    (power : ι → ℕ) (seed : ι → ι → ℝ)
+    (full : (Matrix.of fun i j => ((H^power j).mulVec (seed j)) i).det ≠ 0)
+    (u : ι → ℝ) (nonzero : u ≠ 0) (ev : ℝ) (eig : H.mulVec u=ev • u) :
+    ∃ j, u ⬝ᵥ seed j ≠ 0 := by
+  by_contra! orth
+  let B := Matrix.of fun i j => ((H^power j).mulVec (seed j)) i
+  have unit : IsUnit B := (Matrix.isUnit_iff_isUnit_det B).mpr (isUnit_iff_ne_zero.mpr full)
+  have left : u ᵥ* H = ev • u := by rw [← sym,vecMul_transpose]; exact eig
+  have annihilate (j : ι) (m : ℕ) : u ⬝ᵥ ((H^m).mulVec (seed j))=0 := by
+    induction m with
+    | zero => simpa using orth j
+    | succ m ih => rw [pow_succ',← mulVec_mulVec,dotProduct_mulVec,left,smul_dotProduct,ih,smul_zero]
+  apply nonzero
+  apply Matrix.vecMul_injective_of_isUnit unit
+  dsimp only
+  rw [zero_vecMul]
+  exact funext fun j => annihilate j _
+
+omit [DecidableEq ι] in
+theorem spiked_top_overlap (W : Matrix ι ι ℝ) (v z u : ι → ℝ) (θ a b : ℝ)
+    (hθ : 0 < θ) (hz : z ⬝ᵥ z = 1) (hu : u ⬝ᵥ u = 1)
+    (overlap : v ⬝ᵥ z ≠ 0) (ez : W.mulVec z = a • z)
+    (eu : (θ • vecMulVec v v + W).mulVec u = b • u)
+    (maxz : ∀ x, x ⬝ᵥ W.mulVec x ≤ a*(x ⬝ᵥ x))
+    (maxu : ∀ x, x ⬝ᵥ (θ • vecMulVec v v + W).mulVec x ≤ b*(x ⬝ᵥ x)) :
+    a < b ∧ v ⬝ᵥ u ≠ 0 := by
+  have form (x : ι → ℝ) : x ⬝ᵥ (θ • vecMulVec v v + W).mulVec x =
+      θ*(v ⬝ᵥ x)^2 + x ⬝ᵥ W.mulVec x := by
+    have act : (vecMulVec v v).mulVec x = (v ⬝ᵥ x) • v := by
+      ext i; simp [vecMulVec,mulVec,dotProduct,Finset.mul_sum,mul_comm,mul_left_comm]
+    rw [add_mulVec,Matrix.smul_mulVec,act,dotProduct_add,dotProduct_smul,dotProduct_smul,
+      dotProduct_comm x v]; simp [pow_two]
+  have h := maxu z
+  rw [form,ez,dotProduct_smul,hz] at h
+  simp only [smul_eq_mul,mul_one] at h
+  have gap : a < b := by linarith [mul_pos hθ (sq_pos_of_ne_zero overlap)]
+  refine ⟨gap,?_⟩
+  intro bad
+  have h := form u
+  rw [eu,dotProduct_smul,hu,bad] at h
+  have q := maxz u
+  rw [hu,mul_one] at q
+  simp only [smul_eq_mul,mul_one,zero_pow,ne_eq,OfNat.ofNat_ne_zero,not_false_eq_true,mul_zero,zero_add] at h
+  linarith
+end SpikePhase
+
+namespace SpikePhase
+open Matrix MeasureTheory ProbabilityTheory
+
+noncomputable def pathMatrix (n : ℕ) : Matrix (Fin n) (Fin n) ℝ :=
+  fun i j => if i.val+1=j.val ∨ j.val+1=i.val then 1 else 0
+
+def pathPower {n : ℕ} : Fin n ⊕ Fin n → ℕ := Sum.elim Fin.val Fin.val
+
+def pairedSeed {n : ℕ} (j : Fin n ⊕ Fin n) : Fin n ⊕ Fin n → ℝ :=
+  let v : Fin n → ℝ := fun i => if i.val=0 then 1 else 0
+  j.elim (fun _ => Sum.elim v 0) (fun _ => Sum.elim 0 v)
+
+/-- The two seeds are the real and imaginary parts of the first complex
+coordinate. At the realified path their joint Krylov determinant is one. -/
+theorem paired_path_witness (n : ℕ) :
+    let W := fromBlocks (pathMatrix n) 0 0 (pathMatrix n)
+    (Matrix.of fun i j : Fin n ⊕ Fin n => ((W^pathPower j).mulVec (pairedSeed j)) i).det=1 := by
+  let H := pathMatrix n
+  let v : Fin n → ℝ := fun i => if i.val=0 then 1 else 0
+  let B := Matrix.of fun i j : Fin n => ((H^j.val).mulVec v) i
+  have hb : B.det=1 := path_krylov_det n
+  have e : (Matrix.of fun i j : Fin n ⊕ Fin n =>
+      (((fromBlocks H 0 0 H)^pathPower j).mulVec (pairedSeed j)) i) = fromBlocks B 0 0 B := by
+    ext (i|i) (j|j) <;>
+      simp [fromBlocks_diagonal_pow,fromBlocks_mulVec,pathPower,pairedSeed,B,v,
+        Function.comp_def] <;> change ((H^j.val).mulVec (0 : Fin n → ℝ)) i = 0 <;> simp
+  change (Matrix.of _).det=1
+  rw [e,det_fromBlocks_zero₂₁,hb,mul_one]
+
+theorem gaussian_paired_path_spans (n k : ℕ)
+    (A : Fin k → Matrix (Fin n ⊕ Fin n) (Fin n ⊕ Fin n) ℝ) (g : Fin k → ℝ)
+    (witness : (∑ h, g h • A h) = fromBlocks (pathMatrix n) 0 0 (pathMatrix n)) :
+    ∀ᵐ x ∂Measure.pi (fun _ : Fin k => gaussianReal 0 1),
+      (Matrix.of fun i j => (((∑ h, x h • A h)^pathPower j).mulVec (pairedSeed j)) i).det ≠ 0 := by
+  apply gaussian_krylov_nonzero k A pathPower pairedSeed g
+  rw [witness,paired_path_witness]; exact one_ne_zero
+end SpikePhase
+
+
+namespace SpikePhase.Cov
+open Matrix Finset MeasureTheory ProbabilityTheory
+variable {ι : Type*} [Fintype ι] [DecidableEq ι]
+
+private theorem sum_sym (H : Matrix ι ι ℝ) (sym : H.transpose = H) :
+    ∑ i, ∑ j, (H i j / 2) • symEdge i j = H := by
+  ext a b
+  simp only [Matrix.sum_apply,Matrix.smul_apply,smul_eq_mul,symEdge,Matrix.add_apply,mul_add,sum_add_distrib]
+  simp [Matrix.single_apply,ite_and,mul_ite]
+  have h : H b a=H a b := congrFun (congrFun sym a) b
+  linarith
+
+/-- The normalized realified noise can realize the real representation of
+every real symmetric matrix. -/
+theorem realize_real_block [Nonempty ι] (H : Matrix ι ι ℝ) (sym : H.transpose=H) :
+    ∃ g : Directions ι → ℝ, (∑ j, g j • gaussianCoefficient j) = fromBlocks H 0 0 H := by
+  let g : Directions ι → ℝ := Sum.elim (fun p => H p.1 p.2/(2*scale ι)) (fun _ => 0)
+  have hd : 0 < (Fintype.card (ι ⊕ ι) : ℝ) := by exact_mod_cast Fintype.card_pos
+  have nz : scale ι ≠ 0 := by unfold scale; positivity
+  have ss (a : ℝ) : a/(2*scale ι)*scale ι=a/2 := by field_simp
+  refine ⟨g,?_⟩
+  simp only [Fintype.sum_sum_type,Fintype.sum_prod_type,g,Sum.elim_inl,Sum.elim_inr,
+    zero_mul,zero_smul,sum_const_zero,add_zero,gaussianCoefficient,smul_smul,ss,coefficient]
+  have h := sum_sym H sym
+  ext (a|a) (b|b) <;>
+    simp only [Matrix.sum_apply,Matrix.smul_apply,realEdge,fromBlocks_apply₁₁,fromBlocks_apply₁₂,
+      fromBlocks_apply₂₁,fromBlocks_apply₂₂,Matrix.zero_apply,smul_eq_mul,mul_zero,sum_const_zero]
+    <;> first | simpa only [Matrix.sum_apply,Matrix.smul_apply,smul_eq_mul] using congrFun (congrFun h a) b | rfl
+
+theorem hermitian_realification_cyclic (n k : ℕ) [Nonempty (Fin n)] (r : Fin k ≃ Directions (Fin n)) :
+    ∀ᵐ x ∂Measure.pi (fun _ : Fin k => gaussianReal 0 1),
+      (Matrix.of fun i j => (((∑ h, x h • gaussianCoefficient (r h))^pathPower j).mulVec (pairedSeed j)) i).det ≠ 0 := by
+  have sym : (pathMatrix n).transpose=pathMatrix n := by
+    ext i j; simp [pathMatrix,Matrix.transpose_apply,or_comm]
+  obtain ⟨g,hg⟩ := realize_real_block (pathMatrix n) sym
+  exact gaussian_paired_path_spans n k (fun h => gaussianCoefficient (r h)) (g ∘ r)
+    ((r.sum_comp (fun u => g u • gaussianCoefficient u)).trans hg)
 
 end SpikePhase.Cov
