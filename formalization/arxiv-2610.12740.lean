@@ -9526,3 +9526,378 @@ theorem transport_one_diag (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsPr
     exact pair _ _
 
 end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory Set
+open scoped NNReal ENNReal
+
+private noncomputable def upperTerm (p : ℝ) (μ ν : Measure ℝ) (z : ℝ×ℝ) : ℝ≥0∞ :=
+  ENNReal.ofReal (triangleKernel p z.swap) * ENNReal.ofReal (max (ν.real (Ioi z.2)-μ.real (Ioi z.1)) 0)
+
+private lemma measurable_upperTerm (p : ℝ) (μ ν : Measure ℝ) : Measurable (upperTerm p μ ν) :=
+  ((ENNReal.measurable_ofReal.comp (measurable_triangleKernel p)).comp measurable_swap).mul
+    (ENNReal.measurable_ofReal.comp ((((measurable_tail ν).ennreal_toReal.comp measurable_snd).sub
+      ((measurable_tail μ).ennreal_toReal.comp measurable_fst)).max measurable_const))
+
+private lemma measurable_marginalHinge (p : ℝ) (μ ν : Measure ℝ) : Measurable (TranLayer.marginalHinge μ ν p) := by
+  exact Measurable.ite (measurableSet_le measurable_fst measurable_snd)
+    ((ENNReal.measurable_ofReal.comp ((measurable_snd.sub measurable_fst).pow_const _)).mul
+     (ENNReal.measurable_ofReal.comp ((((measurable_cdf_mass μ).comp measurable_fst).sub
+       ((measurable_cdf_mass ν).comp measurable_snd)).max measurable_const))) measurable_const
+
+private lemma upperTerm_integral (μ ν : Measure ℝ) [IsProbabilityMeasure ν] {p : ℝ} (hp : 1<p)
+    (hm : (∫⁻ t, (ENNReal.ofReal |t|)^(2*p) ∂ν)<⊤) :
+    (∫⁻ z : ℝ×ℝ, upperTerm p μ ν z ∂(volume.prod volume)) = ENNReal.ofReal (halfPopulation p μ ν) := by
+  let f (q : ℝ×ℝ) := triangleKernel p q*max (ν.real (Ioi q.1)-μ.real (Ioi q.2)) 0
+  have f0 (q : ℝ×ℝ) : 0≤f q := mul_nonneg (triangleKernel_nonneg p q) (le_max_right _ _)
+  have eq (q : ℝ×ℝ) : ENNReal.ofReal (f q) = upperTerm p μ ν q.swap := ENNReal.ofReal_mul (triangleKernel_nonneg _ _)
+  have off (y x : ℝ) (hy : ¬0<y) : upperTerm p μ ν (x,y)=0 := by
+    have h : x∉Ioc (-y) y := by intro hx; have := hx.1; have := hx.2; linarith
+    simp [upperTerm,triangleKernel,h]
+  unfold halfPopulation
+  change _ = ENNReal.ofReal (∫ q, f q ∂halfPlane)
+  rw [ofReal_integral_eq_lintegral_ofReal (integrable_population_hinge μ ν hp hm) (ae_of_all _ f0)]
+  change _ = ∫⁻ q, ENNReal.ofReal (f q) ∂halfPlane
+  rw [lintegral_congr eq]
+  rw [lintegral_prod_symm _ (measurable_upperTerm p μ ν).aemeasurable,halfPlane,
+    lintegral_prod (fun q : ℝ×ℝ => upperTerm p μ ν q.swap) ((measurable_upperTerm p μ ν).comp measurable_swap).aemeasurable]
+  rw [← lintegral_indicator measurableSet_Ioi]
+  apply lintegral_congr
+  intro y
+  by_cases hy : 0<y
+  · simp [hy]
+  · simp [hy,off y _ hy]
+
+private def flipPlane (z : ℝ×ℝ) : ℝ×ℝ := (-z.2,-z.1)
+
+private lemma flipPlane_preserves :
+    MeasurePreserving flipPlane ((volume : Measure ℝ).prod volume) (volume.prod volume) :=
+  ((Measure.measurePreserving_neg (volume : Measure ℝ)).prod (Measure.measurePreserving_neg (volume : Measure ℝ))).comp Measure.measurePreserving_swap
+
+private lemma reflected_tail_negative (μ : Measure ℝ) :
+    ∀ᵐ x : ℝ ∂volume, (reflected μ).real (Ioi (-x))=μ.real (Iic x) := by
+  have a := (Measure.measurePreserving_neg (volume : Measure ℝ)).quasiMeasurePreserving.ae (reflected_tail_ae μ)
+  simpa only [Function.comp_def,neg_neg] using a
+
+private lemma upper_split_ae (p : ℝ) (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν] :
+    ∀ᵐ z : ℝ×ℝ ∂(volume.prod volume), TranLayer.marginalHinge μ ν p z =
+       upperTerm p μ ν z + upperTerm p (reflected ν) (reflected μ) (flipPlane z) := by
+  have mn : MeasurableSet {z : ℝ×ℝ | z.1≠ -z.2} := (measurableSet_eq_fun measurable_fst measurable_snd.neg).compl
+  have hn : ∀ᵐ z : ℝ×ℝ ∂(volume.prod volume), z.1≠ -z.2 := by
+    apply (Measure.ae_prod_iff_ae_ae mn).mpr
+    filter_upwards with x
+    have ne : ∀ᵐ y : ℝ ∂volume, y≠ -x := by simp [ae_iff]
+    filter_upwards [ne] with y hy
+    exact fun e => hy (by linarith only [e])
+  have mX := (Measure.quasiMeasurePreserving_fst (μ:=(volume : Measure ℝ)) (ν:=(volume : Measure ℝ))).ae (reflected_tail_negative μ)
+  have mY := (Measure.quasiMeasurePreserving_snd (μ:=(volume : Measure ℝ)) (ν:=(volume : Measure ℝ))).ae (reflected_tail_negative ν)
+  filter_upwards [hn,mX,mY] with ⟨x,y⟩ ne hμ hν
+  change x≠ -y at ne
+  change (reflected μ).real (Ioi (-x))=μ.real (Iic x) at hμ
+  change (reflected ν).real (Ioi (-y))=ν.real (Iic y) at hν
+  have hdiff : -x- -y=y-x := by ring
+  unfold TranLayer.marginalHinge upperTerm triangleKernel flipPlane
+  simp only [Prod.swap_prod_mk,Set.mem_Ioc,neg_neg,neg_le_neg_iff,hdiff,hμ,hν]
+  by_cases xy : x≤y
+  · by_cases a : -y<x
+    · have an : ¬x< -y := not_lt.mpr a.le
+      simp only [xy,if_true,a,and_self,an,false_and,if_false,ENNReal.ofReal_zero,zero_mul,add_zero]
+      rw [tail_eq_one_sub_cdf μ x,tail_eq_one_sub_cdf ν y]
+      rw [show 1-ν.real (Iic y)-(1-μ.real (Iic x))=μ.real (Iic x)-ν.real (Iic y) by ring]
+    · have b : x< -y := lt_of_le_of_ne (le_of_not_gt a) ne
+      simp [xy,a,b]
+  · simp [xy]
+
+private lemma one_hinge_split (p : ℝ) (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν] :
+    (∫⁻ z : ℝ×ℝ, TranLayer.marginalHinge μ ν p z ∂volume.prod volume) =
+      (∫⁻ z : ℝ×ℝ, upperTerm p μ ν z ∂volume.prod volume)+
+      (∫⁻ z : ℝ×ℝ, upperTerm p (reflected ν) (reflected μ) z ∂volume.prod volume) := by
+  rw [lintegral_congr_ae (upper_split_ae p μ ν),lintegral_add_left (measurable_upperTerm p μ ν),
+      flipPlane_preserves.lintegral_comp (measurable_upperTerm p (reflected ν) (reflected μ))]
+
+/-- Exact reconstruction of the original infimum-over-couplings cost from the four
+true radial triangles, for every real p>1 and finite critical moments. -/
+theorem transport_triangles (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    {p : ℝ} (hp : 1<p) (hμ : (∫⁻ t, (ENNReal.ofReal |t|)^(2*p) ∂μ)<⊤)
+    (hν : (∫⁻ t, (ENNReal.ofReal |t|)^(2*p) ∂ν)<⊤) :
+    OMA.S_arxiv_2610_12740.transportPower p μ ν = ENNReal.ofReal (p*(p-1))*
+      ((ENNReal.ofReal (halfPopulation p μ ν)+ENNReal.ofReal (halfPopulation p ν μ))+
+       (ENNReal.ofReal (halfPopulation p (reflected μ) (reflected ν))+ENNReal.ofReal (halfPopulation p (reflected ν) (reflected μ)))) := by
+  have rμ := hμ; rw [← reflected_moment μ (2*p)] at rμ
+  have rν := hν; rw [← reflected_moment ν (2*p)] at rν
+  rw [OMA.S_arxiv_2610_12740.transportPower_eq_marginalHinges μ ν hp,
+    lintegral_add_left (measurable_marginalHinge p μ ν),one_hinge_split p μ ν,one_hinge_split p ν μ,
+    upperTerm_integral μ ν hp hν,upperTerm_integral ν μ hp hμ,upperTerm_integral _ _ hp rμ,upperTerm_integral _ _ hp rν]
+  ac_rfl
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory Set
+open scoped NNReal ENNReal
+
+private noncomputable def linePartEst (p k K : ℝ) : RandomSample ℝ×RandomSample ℝ→ℝ :=
+  if p=1 then diagonalEstimator k K (1/64) else halfEstimator p k K (1/64)
+
+private noncomputable def linePartTruth (p : ℝ) (μ ν : Measure ℝ) : ℝ :=
+  if p=1 then diagonalPopulation μ ν else halfPopulation p μ ν
+
+private noncomputable def lineFactor (p : ℝ) : ℝ := if p=1 then 1 else p*(p-1)
+
+private noncomputable def linePartConstant (p : ℝ) : ℝ :=
+  let W := 2^(p-1)/(p-1)
+  if p=1 then 800+512/Real.sqrt (1/64)
+  else 800*(W/p)+(512/Real.sqrt (1/64))*W
+
+private lemma lineFactor_nonneg {p : ℝ} (h : 1≤p) : 0 ≤ lineFactor p := by
+  unfold lineFactor
+  split_ifs <;> positivity
+
+private lemma partTruth_nonneg (p : ℝ) (μ ν : Measure ℝ) : 0≤linePartTruth p μ ν := by
+  unfold linePartTruth diagonalPopulation halfPopulation
+  split_ifs
+  · exact integral_nonneg (fun _ => le_max_right _ _)
+  · exact integral_nonneg (fun q => mul_nonneg (triangleKernel_nonneg p q) (le_max_right _ _))
+
+private lemma partConstant_pos {p : ℝ} (hp : 1≤p) : 0<linePartConstant p := by
+  unfold linePartConstant
+  dsimp only
+  split_ifs with he
+  · positivity
+  · have p1 := lt_of_le_of_ne hp (Ne.symm he)
+    have h : 0 < 2^(p-1)/(p-1) := div_pos (Real.rpow_pos_of_pos (by norm_num) _) (by linarith)
+    positivity
+
+private lemma measurable_linePartEst (p k K : ℝ) : Measurable (linePartEst p k K) := by
+  unfold linePartEst
+  split_ifs
+  · exact measurable_diagonalEstimator _ _ _
+  · exact measurable_halfEstimator _ _ _ _
+
+private abbrev mirror (z : RandomSample ℝ) := mapMarks (fun x : ℝ => -x) z
+
+private lemma mirror_preserving (μ : Measure ℝ) [IsProbabilityMeasure μ] (k : ℝ≥0) :
+    MeasurePreserving mirror (poissonSample k μ) (poissonSample k (reflected μ)) :=
+  ⟨measurable_mapMarks measurable_neg,map_poissonSample μ k measurable_neg⟩
+
+/-- Universal one-dimensional estimator of the original powered optimal transport cost
+using the two actual clouds. The four signed components share their observations. -/
+noncomputable def lineEstimator (p k K : ℝ) (z : RandomSample ℝ×RandomSample ℝ) : ℝ :=
+  let S := linePartEst p k K
+  lineFactor p*((S z+S z.swap)+(S (mirror z.1,mirror z.2)+S (mirror z.2,mirror z.1)))
+
+theorem measurable_lineEstimator (p k K : ℝ) : Measurable (lineEstimator p k K) := by
+  have m := measurable_linePartEst p k K
+  have mm : Measurable mirror := measurable_mapMarks measurable_neg
+  exact measurable_const.mul ((m.add (m.comp measurable_swap)).add
+    ((m.comp (mm.prodMap mm)).add (m.comp ((mm.prodMap mm).comp measurable_swap))))
+
+private noncomputable def scalarMoment (p : ℝ) (μ : Measure ℝ) : ℝ≥0∞ :=
+  ∫⁻ t, (ENNReal.ofReal |t|)^(2*p) ∂μ
+
+private lemma part_risk (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    {p J K : ℝ} (k : ℝ≥0) (hp : 1≤p) (hJ : 0<J) (hk : (1:ℝ)≤k) (hlog : 1≤Real.log k)
+    (hK : K=Real.log (Real.log k)) (hlarge : 128≤K)
+    (hm : scalarMoment p ν+scalarMoment p μ ≤ ENNReal.ofReal (J^2)) :
+    (∫⁻ z, ENNReal.ofReal |linePartEst p k K z-linePartTruth p μ ν| ∂(poissonSample k μ).prod (poissonSample k ν)) ≤
+      ENNReal.ofReal (linePartConstant p*J*Real.sqrt (Real.log k / ((k:ℝ)*K))) := by
+  by_cases h : p=1
+  · subst p
+    simpa only [linePartEst,linePartTruth,linePartConstant,ite_true] using diagonalEstimator_critical_risk μ ν k hJ hk hlog hK hlarge hm
+  · have hν := (show scalarMoment p ν ≤ scalarMoment p ν + scalarMoment p μ from le_self_add).trans hm
+    simpa only [linePartEst,linePartTruth,linePartConstant,if_neg h] using
+      halfEstimator_critical_risk μ ν k (lt_of_le_of_ne hp (Ne.symm h)) hJ hk hlog hK hlarge hν
+
+private lemma cost_eq_four (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    {p : ℝ} (hp : 1≤p) (hμ : scalarMoment p μ<⊤) (hν : scalarMoment p ν<⊤) :
+    (OMA.S_arxiv_2610_12740.transportPower p μ ν).toReal = lineFactor p*
+      ((linePartTruth p μ ν+linePartTruth p ν μ)+(linePartTruth p (reflected μ) (reflected ν)+linePartTruth p (reflected ν) (reflected μ))) := by
+  let T := linePartTruth p
+  have h : OMA.S_arxiv_2610_12740.transportPower p μ ν =
+      ENNReal.ofReal (lineFactor p)*((ENNReal.ofReal (T μ ν)+ENNReal.ofReal (T ν μ))+
+      (ENNReal.ofReal (T (reflected μ) (reflected ν))+ENNReal.ofReal (T (reflected ν) (reflected μ)))) := by
+    by_cases he : p=1
+    · subst p
+      simpa only [lineFactor,T,linePartTruth,ite_true,ENNReal.ofReal_one,one_mul] using transport_one_diag μ ν hμ hν
+    · simpa only [lineFactor,T,linePartTruth,if_neg he] using transport_triangles μ ν (lt_of_le_of_ne hp (Ne.symm he)) hμ hν
+  have nT : ∀ a b, 0≤T a b := partTruth_nonneg p
+  have add (a b c d : Measure ℝ) : ENNReal.ofReal (T a b)+ENNReal.ofReal (T c d) = ENNReal.ofReal (T a b+T c d) :=
+    (ENNReal.ofReal_add (nT _ _) (nT _ _)).symm
+  rw [add,add,← ENNReal.ofReal_add (add_nonneg (nT _ _) (nT _ _)) (add_nonneg (nT _ _) (nT _ _)),
+    ← ENNReal.ofReal_mul (lineFactor_nonneg hp)] at h
+  rw [h,ENNReal.toReal_ofReal (mul_nonneg (lineFactor_nonneg hp) (add_nonneg (add_nonneg (nT _ _) (nT _ _)) (add_nonneg (nT _ _) (nT _ _))))]
+
+/-- The sharp scalar risk for the whole powered Wasserstein cost, simultaneously
+for p = 1 and p > 1. No splitting of the data between terms is needed. -/
+theorem lineEstimator_critical_risk (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    {p J K : ℝ} (k : ℝ≥0) (hp : 1≤p) (hJ : 0<J) (hk : (1:ℝ)≤k) (hlog : 1≤Real.log k)
+    (hK : K=Real.log (Real.log k)) (hlarge : 128≤K)
+    (hm : scalarMoment p ν+scalarMoment p μ ≤ ENNReal.ofReal (J^2)) :
+    (∫⁻ z, ENNReal.ofReal |lineEstimator p k K z-(OMA.S_arxiv_2610_12740.transportPower p μ ν).toReal|
+       ∂(poissonSample k μ).prod (poissonSample k ν)) ≤
+    ENNReal.ofReal ((4*lineFactor p*linePartConstant p)*J*Real.sqrt (Real.log k/((k:ℝ)*K))) := by
+  let S := linePartEst p k K
+  let P := (poissonSample k μ).prod (poissonSample k ν)
+  let PR := (poissonSample k (reflected μ)).prod (poissonSample k (reflected ν))
+  let L (a b : Measure ℝ) (z : RandomSample ℝ×RandomSample ℝ) := ENNReal.ofReal |S z-linePartTruth p a b|
+  have mL (a b : Measure ℝ) : Measurable (L a b) := ENNReal.measurable_ofReal.comp (((measurable_linePartEst p k K).sub_const _).abs)
+  let r (z : RandomSample ℝ×RandomSample ℝ) := (mirror z.1,mirror z.2)
+  have mp : MeasurePreserving r P PR := (mirror_preserving μ k).prod (mirror_preserving ν k)
+  let Q := ENNReal.ofReal (linePartConstant p*J*Real.sqrt (Real.log k/((k:ℝ)*K)))
+  let A := L μ ν
+  let B (z : RandomSample ℝ×RandomSample ℝ) := L ν μ z.swap
+  let C (z : RandomSample ℝ×RandomSample ℝ) := L (reflected μ) (reflected ν) (r z)
+  let D (z : RandomSample ℝ×RandomSample ℝ) := L (reflected ν) (reflected μ) (r z).swap
+  have n0 := lineFactor_nonneg hp
+  have hν : scalarMoment p ν < ⊤ := (le_self_add.trans hm).trans_lt ENNReal.ofReal_lt_top
+  have hμ : scalarMoment p μ < ⊤ := ((show scalarMoment p μ ≤ scalarMoment p ν+scalarMoment p μ from le_add_self).trans hm).trans_lt ENNReal.ofReal_lt_top
+  have swapped : scalarMoment p μ+scalarMoment p ν ≤ ENNReal.ofReal (J^2) := by rwa [add_comm]
+  have rν : scalarMoment p (reflected ν)=scalarMoment p ν := reflected_moment ν _
+  have rμ : scalarMoment p (reflected μ)=scalarMoment p μ := reflected_moment μ _
+  have a : (∫⁻ z, A z ∂P)≤Q := part_risk μ ν k hp hJ hk hlog hK hlarge hm
+  have b : (∫⁻ z, B z ∂P)≤Q := (Measure.measurePreserving_swap.lintegral_comp (mL ν μ)).le.trans (part_risk ν μ k hp hJ hk hlog hK hlarge swapped)
+  have c : (∫⁻ z, C z ∂P)≤Q := (mp.lintegral_comp (mL _ _)).le.trans (part_risk _ _ k hp hJ hk hlog hK hlarge (by rwa [rν,rμ]))
+  have d : (∫⁻ z, D z ∂P)≤Q := ((Measure.measurePreserving_swap.comp mp).lintegral_comp (mL _ _)).le.trans
+    (part_risk _ _ k hp hJ hk hlog hK hlarge (by rwa [rν,rμ]))
+  have mmA : Measurable A := mL _ _
+  have mmB : Measurable B := (mL _ _).comp measurable_swap
+  have mmC : Measurable C := (mL _ _).comp mp.measurable
+  have point (z : RandomSample ℝ×RandomSample ℝ) : ENNReal.ofReal |lineEstimator p k K z-(OMA.S_arxiv_2610_12740.transportPower p μ ν).toReal| ≤
+      ENNReal.ofReal (lineFactor p)*((A z+B z)+(C z+D z)) := by
+    rw [cost_eq_four μ ν hp hμ hν,lineEstimator,← mul_sub,abs_mul,abs_of_nonneg n0,ENNReal.ofReal_mul n0]
+    apply mul_le_mul_of_nonneg_left _ zero_le
+    let e₁ := S z-linePartTruth p μ ν
+    let e₂ := S z.swap-linePartTruth p ν μ
+    let e₃ := S (r z)-linePartTruth p (reflected μ) (reflected ν)
+    let e₄ := S (r z).swap-linePartTruth p (reflected ν) (reflected μ)
+    have tr : |(e₁+e₂)+(e₃+e₄)|≤(|e₁|+|e₂|)+(|e₃|+|e₄|) :=
+      (abs_add_le _ _).trans (add_le_add (abs_add_le _ _) (abs_add_le _ _))
+    have hdiff :
+        (S z+S z.swap+(S (r z)+S (r z).swap))-((linePartTruth p μ ν+linePartTruth p ν μ)+
+        (linePartTruth p (reflected μ) (reflected ν)+linePartTruth p (reflected ν) (reflected μ))) =
+         (e₁+e₂)+(e₃+e₄) := by dsimp [e₁,e₂,e₃,e₄]; ring
+    change ENNReal.ofReal |(S z+S z.swap+(S (r z)+S (r z).swap))-_| ≤ _
+    rw [hdiff]
+    apply (ENNReal.ofReal_le_ofReal tr).trans_eq
+    simp only [ENNReal.ofReal_add (add_nonneg (abs_nonneg _) (abs_nonneg _)) (add_nonneg (abs_nonneg _) (abs_nonneg _)),ENNReal.ofReal_add (abs_nonneg _) (abs_nonneg _)]
+    rfl
+  apply (lintegral_mono point).trans
+  rw [lintegral_const_mul' _ _ ENNReal.ofReal_ne_top,lintegral_add_left (f:=fun z => A z+B z) (g:=fun z => C z+D z) (mmA.add mmB),lintegral_add_left (f:=A) (g:=B) mmA,lintegral_add_left (f:=C) (g:=D) mmC]
+  apply (mul_le_mul_of_nonneg_left (add_le_add (add_le_add a b) (add_le_add c d)) zero_le).trans_eq
+  dsimp only [Q]
+  have nQ : 0≤linePartConstant p*J*Real.sqrt (Real.log k/((k:ℝ)*K)) := mul_nonneg (mul_nonneg (partConstant_pos hp).le hJ.le) (Real.sqrt_nonneg _)
+  rw [← ENNReal.ofReal_add nQ nQ,← ENNReal.ofReal_add (add_nonneg nQ nQ) (add_nonneg nQ nQ),← ENNReal.ofReal_mul n0]
+  congr 1
+  ring
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory Set
+open OMA.S_arxiv_2610_12740
+open scoped NNReal ENNReal
+
+private def markAt {Ω : Type*} [Zero Ω] (i : ℕ) (z : RandomSample Ω) : Ω :=
+  if h : i<z.1 then z.2 ⟨i,h⟩ else 0
+
+private lemma measurable_markAt {Ω : Type*} [Zero Ω] [MeasurableSpace Ω] (i : ℕ) :
+    Measurable (markAt (Ω:=Ω) i) := by
+  intro s hs
+  apply MeasurableSpace.measurableSet_iInf.mpr
+  intro n
+  by_cases h : i<n
+  · exact (show Measurable (fun x : Fin n→Ω => markAt i ⟨n,x⟩) by
+      simpa only [markAt,dif_pos h] using measurable_pi_apply (X:=fun _ : Fin n => Ω) (⟨i,h⟩ : Fin n)) hs
+  · exact (show Measurable (fun x : Fin n→Ω => markAt i ⟨n,x⟩) by
+      simp only [markAt,dif_neg h]; exact measurable_const) hs
+
+private lemma measurable_length {Ω : Type*} [MeasurableSpace Ω] :
+    Measurable (fun z : RandomSample Ω => z.1) := by
+  intro s hs
+  apply MeasurableSpace.measurableSet_iInf.mpr
+  intro n
+  exact (measurable_const : Measurable (fun _ : Fin n→Ω => n)) hs
+
+/-- Joint measurability of transforming every observation by a parameterized measurement. -/
+theorem measurable_variableMarks {Ω Λ Θ : Type*} [Zero Ω]
+    [MeasurableSpace Ω] [MeasurableSpace Λ] [MeasurableSpace Θ]
+    (f : Θ→Ω→Λ) (mf : Measurable (fun q : Θ×Ω => f q.1 q.2)) :
+    Measurable (fun q : Θ×RandomSample Ω => mapMarks (f q.1) q.2) := by
+  let g (q : Θ×RandomSample Ω) (n : ℕ) : RandomSample Λ := ⟨n,fun i => f q.1 (markAt i.val q.2)⟩
+  have m (n : ℕ) : Measurable (fun q => g q n) := (measurable_sampleMk n).comp
+    (measurable_pi_lambda _ (fun i : Fin n => mf.comp (measurable_fst.prodMk ((measurable_markAt i.val).comp measurable_snd))))
+  have mg : Measurable (fun q : (Θ×RandomSample Ω)×ℕ => g q.1 q.2) := measurable_from_prod_countable_left m
+  have eq (q : Θ×RandomSample Ω) : mapMarks (f q.1) q.2=g q q.2.1 := by
+    rcases q with ⟨θ,⟨n,x⟩⟩
+    simp [g,markAt,mapMarks]
+  simpa only [eq,Function.comp_def,id_eq] using mg.comp (measurable_id.prodMk (measurable_length.comp measurable_snd))
+
+private lemma measurable_project_pair {d : ℕ} : Measurable (fun q : Direction d × Point d => project q.1 q.2) := by
+  unfold project
+  fun_prop
+
+private noncomputable abbrev projectedLaw {d : ℕ} (μ : ProbabilityMeasure (Point d)) (θ : Direction d) : Measure ℝ :=
+  (μ : Measure (Point d)).map (project θ)
+
+private instance projected_probability {d : ℕ} (μ : ProbabilityMeasure (Point d)) (θ : Direction d) :
+    IsProbabilityMeasure (projectedLaw μ θ) :=
+  Measure.isProbabilityMeasure_map ((continuous_const.inner continuous_id).measurable : Measurable (project θ)).aemeasurable
+
+private lemma measurable_projectedCDF {d : ℕ} (μ : ProbabilityMeasure (Point d)) :
+    Measurable (fun w : Direction d × ℝ => (projectedLaw μ w.1).real (Iic w.2)) := by
+  let s := {q : (Direction d × ℝ) × Point d | project q.1.1 q.2 ≤ q.1.2}
+  have ms : MeasurableSet s := measurableSet_le
+    (measurable_project_pair.comp ((measurable_fst.comp measurable_fst).prodMk measurable_snd))
+    (measurable_snd.comp measurable_fst)
+  have h := (measurable_measure_prodMk_left (ν:=(μ : Measure (Point d))) ms).ennreal_toReal
+  have eq (w : Direction d × ℝ) : (projectedLaw μ w.1).real (Iic w.2)=((μ : Measure (Point d)) (Prod.mk w ⁻¹' s)).toReal := by
+    exact congrArg ENNReal.toReal (Measure.map_apply (continuous_const.inner continuous_id).measurable measurableSet_Iic)
+  simpa only [eq] using h
+
+/-- The directional optimal transport cost is jointly assembled from measurable projected
+distribution functions. This holds even for directions with infinite moments. -/
+theorem measurable_directional_transport {d : ℕ} (μ ν : ProbabilityMeasure (Point d)) {p : ℝ} (hp : 1≤p) :
+    Measurable (fun θ => transportPower p (projectedLaw μ θ) (projectedLaw ν θ)) := by
+  rcases eq_or_lt_of_le hp with h|h
+  · subst p
+    simp_rw [TranLayer.transportPower_one_eq_cdf]
+    exact (ENNReal.measurable_ofReal.comp (((measurable_projectedCDF μ).sub (measurable_projectedCDF ν)).abs)).lintegral_prod_right'
+  · have m (α β : ProbabilityMeasure (Point d)) : Measurable (fun w : Direction d × (ℝ×ℝ) =>
+        TranLayer.marginalHinge (projectedLaw α w.1) (projectedLaw β w.1) p w.2) := by
+      let X : Direction d × (ℝ×ℝ)→ℝ := fun w => w.2.1
+      let Y : Direction d × (ℝ×ℝ)→ℝ := fun w => w.2.2
+      have mX : Measurable X := measurable_fst.comp measurable_snd
+      have mY : Measurable Y := measurable_snd.comp measurable_snd
+      apply Measurable.ite (measurableSet_le mX mY) _ measurable_const
+      exact (ENNReal.measurable_ofReal.comp ((mY.sub mX).pow_const _)).mul
+        (ENNReal.measurable_ofReal.comp ((((measurable_projectedCDF α).comp (measurable_fst.prodMk mX)).sub
+          ((measurable_projectedCDF β).comp (measurable_fst.prodMk mY))).max measurable_const))
+    simp_rw [OMA.S_arxiv_2610_12740.transportPower_eq_marginalHinges _ _ h]
+    exact measurable_const.mul (((m μ ν).add (m ν μ)).lintegral_prod_right')
+
+private noncomputable def projectedPair {d : ℕ} (θ : Direction d) (z : RandomSample (Point d)×RandomSample (Point d)) :=
+  (mapMarks (project θ) z.1,mapMarks (project θ) z.2)
+
+private lemma measurable_projectedPair {d : ℕ} : Measurable (fun q : Direction d × (RandomSample (Point d)×RandomSample (Point d)) =>
+    projectedPair q.1 q.2) := by
+  have m := measurable_variableMarks (@project d) measurable_project_pair
+  exact (m.comp (measurable_fst.prodMk (measurable_fst.comp measurable_snd))).prodMk
+    (m.comp (measurable_fst.prodMk (measurable_snd.comp measurable_snd)))
+
+/-- Projecting both independent Poisson clouds preserves their two-sample law. -/
+theorem projectedPair_preserving {d : ℕ} (μ ν : ProbabilityMeasure (Point d)) (θ : Direction d) (k : ℝ≥0) :
+    MeasurePreserving (projectedPair θ) ((poissonSample k (μ : Measure (Point d))).prod (poissonSample k (ν : Measure (Point d))))
+      ((poissonSample k (projectedLaw μ θ)).prod (poissonSample k (projectedLaw ν θ))) := by
+  have m : Measurable (project θ) := (continuous_const.inner continuous_id).measurable
+  exact (MeasurePreserving.mk (measurable_mapMarks m) (map_poissonSample (μ : Measure (Point d)) k m)).prod
+    (MeasurePreserving.mk (measurable_mapMarks m) (map_poissonSample (ν : Measure (Point d)) k m))
+
+/-- A common sample estimator in arbitrary dimension, formed by averaging over every direction. -/
+noncomputable def sphereEstimator {d : ℕ} (p k K : ℝ) (z : RandomSample (Point d)×RandomSample (Point d)) : ℝ :=
+  ∫ θ, lineEstimator p k K (projectedPair θ z) ∂directionLaw d
+
+theorem measurable_sphereEstimator {d : ℕ} (p k K : ℝ) [SFinite (directionLaw d)] :
+    Measurable (@sphereEstimator d p k K) :=
+  (((measurable_lineEstimator p k K).comp measurable_projectedPair).comp measurable_swap).stronglyMeasurable.integral_prod_right'.measurable
+
+end CriticalSliced.Sampling
