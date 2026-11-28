@@ -41,30 +41,26 @@ import Mathlib.Data.Finset.Max
 import Mathlib.Analysis.Complex.ExponentialBounds
 
 /-!
-# Intermediate theorems on critical sliced Wasserstein risk
+# Sharp critical rates for powered sliced Wasserstein estimation
 
-Hengzhi He with Codex. Working Lean formalization of the mathematical note
-under `manuscripts/arxiv-2610.12740.pdf` on the fork's `notes/arxiv-2610.12740` branch.
-The declarations below are intermediate results for the full conjecture.
-Checked with Lean 4.33.1 and the formal-conjectures project at
-9097e2f90e66d2f6244209cb1c07f7120d17ec53.
+Hengzhi He, with Codex. This proof answers the question after Proposition 3.4 of
+Binh Thuan Tran, "Minimax Rates for Estimating Powered Sliced Wasserstein
+Functionals", arXiv:2610.12740. The lower bound uses moment matching on
+separated pairs of atoms, following the moment-matching principle of T. Tony Cai
+and Mark G. Low (2011, Lemma 1). For the upper bound, the same Poisson subsamples are
+projected in every direction. A deterministic estimator then averages over the
+auxiliary counts. Both bounds apply to the original independent fixed samples.
 -/
 
 section
 
-/-!
-Two-point testing lower bound for Tran's actual powered sliced Wasserstein
-minimax risk. This is the testing step: a construction yielding sufficiently
-indistinguishable statistical experiments is still needed for a rate.
--/
+/-! Two-point testing for the original minimax risk. -/
 
 namespace OMA.S_arxiv_2610_12740
 
 open MeasureTheory
 open scoped ENNReal
 
-/-- A measurable event on which the absolute error exceeds a threshold
-makes a quantitative contribution to expected absolute error. -/
 theorem errorOnEvent {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
     {T : Ω → ℝ} {a δ : ℝ} {E : Set Ω} (hE : MeasurableSet E)
     (h : ∀ z ∈ E, δ ≤ |T z - a|) :
@@ -76,8 +72,6 @@ theorem errorOnEvent {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
   · simpa [Set.indicator_of_mem hz] using ENNReal.ofReal_le_ofReal (h z hz)
   · simp [Set.indicator_of_notMem hz]
 
-/-- Converting any test lower bound to a two-point absolute-loss lower bound.
-The estimator can be any measurable real-valued function. -/
 theorem twoPointAbsoluteLoss {Ω : Type*} [MeasurableSpace Ω] (P Q : Measure Ω)
     {a b δ : ℝ} (hg : 2 * δ ≤ b - a) {e : ℝ≥0∞}
     (he : ∀ E : Set Ω, MeasurableSet E → e ≤ max (P E) (Q Eᶜ))
@@ -118,10 +112,6 @@ private theorem errorOnEventWithException {δ : ℝ} {Ω : Type*} [MeasurableSpa
       _ = _ := mul_add _ _ _
       _ ≤ _ := add_le_add hi' le_rfl
 
-/-- With random target values this is the testing step of the two-fuzzy-priors
-method. The testing event is measurable in the data alone. The extra terms
-are the probabilities under the two joint laws that the target fails to lie
-on its respective side of the separation interval. -/
 theorem fuzzyAbsoluteLossLower {Ω₀ Ω₁ Y : Type*}
     [MeasurableSpace Ω₀] [MeasurableSpace Ω₁] [MeasurableSpace Y]
     (P : Measure Ω₀) (Q : Measure Ω₁)
@@ -152,9 +142,6 @@ theorem fuzzyAbsoluteLossLower {Ω₀ Ω₁ Y : Type*}
     _ = _ := mul_add _ _ _
     _ ≤ _ := add_le_add h₀ h₁
 
-
-/-- Apply the two-point test directly to the original minimax functional, for
-four specified admissible input laws and arbitrary (unequal) sample sizes. -/
 theorem minimaxRisk_ge_of_testing (d n m : ℕ) (p b : ℝ)
     (μ₀ ν₀ μ₁ ν₁ : ProbabilityMeasure (Point d))
     (hμ₀ : criticalMoment p μ₀ ≤ ENNReal.ofReal b)
@@ -176,7 +163,6 @@ theorem minimaxRisk_ge_of_testing (d n m : ℕ) (p b : ℝ)
     exact le_iSup_of_le ⟨ν₀,hν₀⟩ le_rfl
   · apply le_iSup_of_le ⟨μ₁,hμ₁⟩
     exact le_iSup_of_le ⟨ν₁,hν₁⟩ le_rfl
-
 
 end OMA.S_arxiv_2610_12740
 
@@ -235,8 +221,6 @@ theorem likelihood_inner (r : ℝ≥0) (u v : ℝ) :
       rw [integral_prod_mul, integral_power, integral_power, ← Real.exp_add]
       congr 1; ring
 
-/-- Complex Poisson generating function, including the frequencies used in
-the positive-part estimator. -/
 theorem integral_power_complex (r : ℝ≥0) (z : ℂ) :
     ∫ n : ℕ, z ^ n ∂poissonMeasure r = Complex.exp ((r : ℂ) * (z - 1)) := by
   rw [integral_poissonMeasure]
@@ -341,8 +325,6 @@ theorem expKernel_matching_moments {ι : Type*} (s : Finset ι) (w u : ι → �
   · simp [H]
   · simp [H, matched n (Nat.le_of_not_gt H)]
 
-/-- Exponential tilting of the tail of the kernel expansion. Taking a fixed
-z>1 and h proportional to K/64 gives exponentially small indistinguishability. -/
 theorem expKernel_tilt_bound {ι : Type*} (s : Finset ι) (w u : ι → ℝ)
     {h z : ℝ} (hh : 0 ≤ h) (hz : 1 ≤ z) (K : ℕ)
     (matched : ∀ n ≤ K, ∑ i ∈ s, w i * u i ^ n = 0)
@@ -421,9 +403,6 @@ theorem mixture_square {ι : Type*} (s : Finset ι) (w u : ι → ℝ) (r : ℝ�
       apply Finset.sum_congr rfl; intro j hj
       simp only [F, integral_const_mul, likelihood_inner]
 
-/-- Uniform exponentially tilted L² bound for two finite priors on [-1,1]
-whose signed difference w has total variation mass at most 2 and matches
-moments through order K. The count law is the balanced Poisson pair. -/
 theorem matchedMixture_L2_bound {ι : Type*} (s : Finset ι) (w u : ι → ℝ)
     (r : ℝ≥0) (K : ℕ) (z : ℝ) (hz : 1 ≤ z)
     (hU : ∀ i ∈ s, |u i| ≤ 1) (hW : ∑ i ∈ s, |w i| ≤ 2)
@@ -440,8 +419,6 @@ theorem matchedMixture_L2_bound {ι : Type*} (s : Finset ι) (w u : ι → ℝ)
   rw [abs_mul, abs_pow]
   exact mul_le_of_le_one_right (abs_nonneg _) (pow_le_one₀ (abs_nonneg _) (hU i hi))
 
-/-- In a populated block the perturbation amplitude shrinks with the baseline
-mean. Its square enters the exponential rate while the priors stay on [-1,1]. -/
 theorem scaledMixture_L2_bound {ι : Type*} (s : Finset ι) (w u : ι → ℝ)
     (r : ℝ≥0) (a : ℝ) (K : ℕ) {z : ℝ} (hz : 1 ≤ z)
     (hU : ∀ i ∈ s, |u i| ≤ 1) (hW : ∑ i ∈ s, |w i| ≤ 2)
@@ -500,9 +477,6 @@ private theorem inverseWindow (a b : ℝ) (ha : 0 < a) (hab : a ≤ b) :
   rw [← ofReal_integral_eq_lintegral_ofReal hi' hn,
     ← intervalIntegral.integral_of_le hab, integral_inv_of_pos ha hb]
 
-/-- The sharp square-root logarithmic window estimate for any nonnegative
-random variable on any measure space. Neither bounded support nor a density
-is required, and infinite moments are interpreted in the extended nonnegative reals. -/
 theorem criticalTail {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
     {X : Ω → ℝ} (hX : AEMeasurable X μ) (hX0 : 0 ≤ᵐ[μ] X)
     {p a b : ℝ} (hp : 0 < p) (ha : 0 < a) (hab : a ≤ b) :
@@ -558,10 +532,6 @@ theorem criticalTail {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
         (show (0 : ℝ) ≤ 1 / 2 by norm_num)
       exact mul_le_mul_of_nonneg_left h zero_le
 
-
-
-/-- The tail past any positive cutoff costs at most the 2p-th moment divided
-by 2p times the p-th power of the cutoff. The result holds for general measures. -/
 theorem outerTail {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
     {X : Ω → ℝ} (hX : AEMeasurable X μ) (hX0 : 0 ≤ᵐ[μ] X)
     {p R : ℝ} (hp : 0 < p) (hR : 0 < R) :
@@ -599,9 +569,6 @@ private theorem powerWindow {p b : ℝ} (hp : 0 < p) (hb : 0 ≤ b) :
     ← intervalIntegral.integral_of_le hb, integral_rpow (Or.inl hex)]
   simp [sub_add_cancel, Real.zero_rpow hp.ne']
 
-/-- Integrate the tapered scalar bias bound over the outer threshold. A, D and B represent
-respectively the coefficient of the square-root tail, the additive error floor, and the
-far-tail coefficient. Neither the cutoff nor the split at a enters the scalar hypothesis. -/
 theorem integratedBias {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
     {X : Ω → ℝ} (hX : AEMeasurable X μ) (hX0 : 0 ≤ᵐ[μ] X)
     {p a R : ℝ} (hp : 0 < p) (ha : 0 < a) (haR : a ≤ R)
@@ -685,16 +652,12 @@ open scoped Interval ENNReal
 
 namespace TranLayer
 
-/-- The exponent can be negative. Its being strictly above -1 suffices even
-at the endpoint at which the base vanishes. -/
 theorem layerInner {p : ℝ} (hp : 1 < p) (b x : ℝ) :
     (∫ y in x..b, (y-x) ^ (p-2)) = (b-x)^(p-1) / (p-1) := by
   rw [intervalIntegral.integral_comp_sub_right (fun t : ℝ => t ^ (p-2)) x,
     sub_self, integral_rpow (Or.inl (by linarith : -1 < p-2)),
     show p-2+1 = p-1 by ring, Real.zero_rpow (by linarith : p-1 ≠ 0), sub_zero]
 
-/-- The triangular layer integral for ordered endpoints evaluates to their
-real pth power distance. The stated oriented identity works for all endpoints. -/
 theorem triangularLayer {p : ℝ} (hp : 1 < p) (a b : ℝ) :
     p*(p-1)*(∫ x in a..b, ∫ y in x..b, (y-x)^(p-2)) = (b-a)^p := by
   simp_rw [layerInner hp]
@@ -710,8 +673,6 @@ theorem costLayer {p : ℝ} (hp : 1 < p) (s t : ℝ) :
       |s-t|^p := by
   rw [triangularLayer hp, max_sub_min_eq_abs, abs_sub_comm t s]
 
-/-- Crossing of monotone real observables on a common linearly ordered
-probability space equals the positive part of the difference of their CDFs. -/
 theorem crossingHinge {Ω : Type*} [LinearOrder Ω] [MeasurableSpace Ω]
     (μ : Measure Ω) [IsFiniteMeasure μ] {X Y : Ω → ℝ}
     (hX : Monotone X) (hY : Monotone Y) (mY : Measurable Y) (x y : ℝ) :
@@ -743,8 +704,6 @@ private theorem lintegralIco_interval {a b : ℝ} (hab : a ≤ b) {f : ℝ → �
   apply (ofReal_integral_eq_lintegral_ofReal hf.1 ?_).symm
   exact (ae_restrict_mem measurableSet_Ioc).mono fun t ht => hf₀ t ht
 
-/-- The nonnegative version used by Tonelli, with the half-open conventions
-giving the exact CDF crossing event at atoms. -/
 theorem nonnegativeTriangle {p : ℝ} (hp : 1 < p) {a b : ℝ} (hab : a ≤ b) :
     (∫⁻ x in Ico a b, ∫⁻ y in Ico x b, ENNReal.ofReal ((y-x)^(p-2))) =
       ENNReal.ofReal ((b-a)^p / (p*(p-1))) := by
@@ -824,9 +783,6 @@ theorem segmentIntegral {p : ℝ} (hp : 1 < p) (s t : ℝ) :
   · simp [Ico_eq_empty_of_le (le_of_not_ge hst), max_eq_right (sub_nonpos.mpr (le_of_not_ge hst)),
       Real.zero_rpow (show p ≠ 0 by linarith)]
 
-/-- Under a monotone coupling, the expected directed cost divided by p(p-1)
-is precisely the integral of the positive part of the corresponding CDF gap.
-Everything is nonnegative, so no finite-moment assumption is needed. -/
 theorem oneSidedTransport {Ω : Type*} [LinearOrder Ω] [MeasurableSpace Ω]
     (μ : Measure Ω) [IsFiniteMeasure μ] {X Y : Ω → ℝ}
     (hX : Monotone X) (hY : Monotone Y) (mX : Measurable X) (mY : Measurable Y)
@@ -852,8 +808,6 @@ theorem oneSidedTransport {Ω : Type*} [LinearOrder Ω] [MeasurableSpace Ω]
     exact (ENNReal.ofReal_toReal (measure_ne_top μ E)).symm
   · simp [segment, hz]
 
-/-- The one-sided hinge density on the half-plane, written in terms of the two
-marginal distribution functions. -/
 noncomputable def hinge {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
     (X Y : Ω → ℝ) (p : ℝ) (z : ℝ × ℝ) : ℝ≥0∞ :=
   if z.1 ≤ z.2 then ENNReal.ofReal ((z.2-z.1)^(p-2)) *
@@ -874,9 +828,6 @@ private theorem measurableHinge {Ω : Type*} [MeasurableSpace Ω] (μ : Measure 
       measurable_const).ennreal_ofReal
   exact hk.mul hf
 
-/-- The exact two-hinge cost formula for a monotone coupling, in nonnegative
-Lebesgue integrals over the plane. Applying it to a monotone optimal coupling
-identifies the left-hand side with the normalized powered Wasserstein distance. -/
 theorem monotoneTransportLayer {Ω : Type*} [LinearOrder Ω] [MeasurableSpace Ω]
     (μ : Measure Ω) [IsFiniteMeasure μ] {X Y : Ω → ℝ}
     (hX : Monotone X) (hY : Monotone Y) (mX : Measurable X) (mY : Measurable Y)
@@ -909,8 +860,6 @@ open scoped ENNReal
 
 namespace TranLayer
 
-/-- The positive CDF gap is a lower bound for the crossing probability of every
-coupling, even if neither coordinate is a monotone function of its parameter. -/
 theorem crossingLower {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsFiniteMeasure μ]
     (X Y : Ω → ℝ) (x y : ℝ) :
     max (μ.real {ω | X ω ≤ x} - μ.real {ω | Y ω ≤ y}) 0 ≤
@@ -990,9 +939,6 @@ theorem transportLayerLower {Ω : Type*} [MeasurableSpace Ω]
   rw [lintegral_add_left hH _, lintegral_add_left (by fun_prop) _]
   exact add_le_add (oneSidedLower μ mX mY hp) (oneSidedLower μ mY mX hp)
 
-/-- The joint law of increasing observables is optimal among all couplings of
-their marginals. This only compares the marginal CDFs and consequently applies
-to discrete, mixed, or unbounded marginals. -/
 theorem monotoneCouplingOptimal {Ω Ω' : Type*} [LinearOrder Ω] [MeasurableSpace Ω]
     [MeasurableSpace Ω'] (μ : Measure Ω) [IsFiniteMeasure μ] (ν : Measure Ω') [IsFiniteMeasure ν]
     {X Y : Ω → ℝ} {X' Y' : Ω' → ℝ} (hX : Monotone X) (hY : Monotone Y)
@@ -1058,8 +1004,6 @@ theorem quantile_monotone (μ : Measure ℝ) : Monotone (quantile μ) := by
 theorem quantile_measurable (μ : Measure ℝ) : Measurable (quantile μ) :=
   (quantile_monotone μ).measurable
 
-/-- The preimage of a closed lower ray is the closed uniform ray cut out by
-the CDF. Right-continuity of the CDF treats atoms. -/
 theorem quantile_le_iff (μ : Measure ℝ) (u : OpenUnit) (x : ℝ) :
     quantile μ u ≤ x ↔ (u : ℝ) ≤ cdf μ x := by
   constructor
@@ -1089,8 +1033,6 @@ theorem uniform_below {c : ℝ} (hc : 0 ≤ c) (hc' : c ≤ 1) :
       exact ⟨fun ⟨ht, h⟩ => ⟨h.1, ht⟩, fun ⟨hl, hu⟩ => ⟨hu, hl, hu.trans_lt hlt⟩⟩
     rw [heq, Real.volume_Ioc, sub_zero]
 
-/-- The pushforward of uniform measure under the generalized quantile has the
-prescribed law, including arbitrary discrete and mixed laws. -/
 theorem quantile_law (μ : Measure ℝ) [IsProbabilityMeasure μ] :
     (volume : Measure OpenUnit).map (quantile μ) = μ := by
   haveI : IsProbabilityMeasure ((volume : Measure OpenUnit).map (quantile μ)) :=
@@ -1128,8 +1070,6 @@ private theorem factorCost {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
   congr 1
   field_simp [show p-1 ≠ 0 by linarith, show p ≠ 0 by linarith]
 
-/-- The one-sided gap between two marginal distribution functions in the CDF
-representation of transport cost. This definition depends only on the marginals. -/
 noncomputable def marginalHinge (P Q : Measure ℝ) (p : ℝ) (z : ℝ × ℝ) : ℝ≥0∞ :=
   if z.1 ≤ z.2 then ENNReal.ofReal ((z.2-z.1)^(p-2)) *
     ENNReal.ofReal (max (P.real (Iic z.1) - Q.real (Iic z.2)) 0) else 0
@@ -1141,9 +1081,6 @@ private theorem hinge_map {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X
   rw [map_measureReal_apply mX measurableSet_Iic, map_measureReal_apply mY measurableSet_Iic]
   rfl
 
-/-- A joint realization by monotone observables yields the full formula for the
-infimum over *all* couplings in the upstream description, with its exact
-extended-real power convention. -/
 theorem infimumHingeOfMonotone {Ω : Type*} [LinearOrder Ω] [MeasurableSpace Ω]
     (μ : Measure Ω) [IsFiniteMeasure μ] {X Y : Ω → ℝ}
     (hX : Monotone X) (hY : Monotone Y) (mX : Measurable X) (mY : Measurable Y)
@@ -1221,8 +1158,6 @@ private theorem reflected_sign (m r : ℕ) (hr : r ≤ 2*m) :
   congr 1
   omega
 
-/-- Any translate of a polynomial of degree below 2m is annihilated by the
-order-2m alternating binomial stencil. -/
 theorem translated_polynomial (m : ℕ) (P : Polynomial ℝ)
     (hdeg : P.natDegree < 2*m) (z : ℝ) :
     ∑ r ∈ range (2*m+1), (-1 : ℝ)^r * ((2*m).choose r : ℝ) * P.eval (z+r) = 0 := by
@@ -1285,8 +1220,6 @@ noncomputable def positiveWeight (s : Finset ι) (w : ι → ℝ) (i : ι) : ℝ
 noncomputable def negativeWeight (s : Finset ι) (w : ι → ℝ) (i : ι) : ℝ :=
   (|w i| - w i) / variation s w
 
-/-- Every test function has exactly the signed expectation gap dictated
-by the normalization of the positive and negative Jordan parts. -/
 theorem expectation_difference (s : Finset ι) (w f : ι → ℝ) :
     (∑ i ∈ s, positiveWeight s w i * f i) -
       (∑ i ∈ s, negativeWeight s w i * f i) =
@@ -1296,9 +1229,6 @@ theorem expectation_difference (s : Finset ι) (w f : ι → ℝ) :
     unfold positiveWeight negativeWeight
     ring)
 
-/-- A signed measure of mass zero, with positive absolute-value separation
-and vanishing polynomial moments up to order K, produces normalized finite
-priors with the same moments and absolute-value separation at least 2η/C. -/
 theorem normalized_priors (s : Finset ι) (w u : ι → ℝ) (K : ℕ) (C η : ℝ)
     (hmass : ∑ i ∈ s, w i = 0) (hvar : variation s w ≤ C) (hη : 0 < η)
     (hgap : η ≤ ∑ i ∈ s, w i * |u i|)
@@ -1445,8 +1375,6 @@ open scoped BigOperators
 
 namespace TranStencilBounds
 
-/-- Every finite alternating sum of decreasing nonnegative magnitudes belongs
-to the interval between zero and its initial magnitude. -/
 theorem alternating_sum_bounds (n : ℕ) (a : ℕ → ℝ)
     (hn : ∀ j, 0 ≤ a j) (ha : ∀ j, a (j+1) ≤ a j) :
     0 ≤ ∑ j ∈ Finset.range n, (-1 : ℝ)^j * a j ∧
@@ -1459,8 +1387,6 @@ theorem alternating_sum_bounds (n : ℕ) (a : ℕ → ℝ)
       Finset.sum_neg_distrib, pow_zero, one_mul]
     constructor <;> linarith [ha 0, h.1, h.2]
 
-/-- The origin contributes 4. Pairing the two signed atoms at each nonzero
-integer yields a gap between 12/5 and 4, uniformly in the number of atoms. -/
 theorem quarter_gap (m : ℕ) (a : ℕ → ℝ)
     (hn : ∀ j, 0 ≤ a j) (ha : ∀ j, a (j+1) ≤ a j) (ha0 : a 0 ≤ 1) :
     let g := 4 + 2 * ∑ i ∈ Finset.range m,
@@ -1486,8 +1412,6 @@ theorem quarter_gap (m : ℕ) (a : ℕ → ℝ)
   rw [hflip]
   constructor <;> linarith [hh.1, hh.2]
 
-/-- The quadratic denominator is bounded from below by the adjacent
-half-integer product. Its reciprocal telescopes. -/
 theorem quarter_reciprocal_sum (m : ℕ) :
     (∑ i ∈ Finset.range m, 1 / (((i:ℝ)+1)^2 - (1/4:ℝ)^2)) ≤ 2 := by
   have step (x : ℝ) (hx : 1 ≤ x) :
@@ -1514,8 +1438,6 @@ theorem quarter_reciprocal_sum (m : ℕ) :
       linarith
   exact (aux m).trans (sub_le_self _ (by positivity))
 
-/-- Total absolute mass of the symmetric, uncompensated stencil is at most 20:
-16 from the origin and at most two from each side. -/
 theorem quarter_mass (m : ℕ) (a : ℕ → ℝ) (hn : ∀ j, 0 ≤ a j)
     (hb : ∀ j, a j ≤ 1) :
     16 + 2 * ∑ i ∈ Finset.range m,
@@ -1734,8 +1656,6 @@ theorem scaledGap (m : ℕ) :
     ← Finset.sum_div]
   rw [atomSum m abs, absAction]
 
-/-- The signed stencil yields two finite probability vectors on [-1,1] with
-coincident moments and an explicit absolute-moment gap. -/
 theorem priorsFromStencil (m : ℕ) (hm : 0 < m)
     (hgap : (12/5:ℝ) ≤ ∑ k ∈ range (2*m+1), weight m k/(|node m k|+1/4))
     (hmass : (∑ k ∈ range (2*m+1), |coeff m k|) ≤ 20) :
@@ -1759,8 +1679,6 @@ theorem priorsFromStencil (m : ℕ) (hm : 0 < m)
   refine ⟨_, _, hn, scaledSupport m hm, h₁, h₂, h₃, ?_⟩
   convert h₄ using 1 <;> ring
 
-/-- Two probability vectors supported on [-1,1] match all moments through K;
-their first absolute moments differ by at least 3/(25K). -/
 theorem matchedPriors (K : ℕ) (hK : 0 < K) :
     ∃ s : Finset Atom, ∃ u pos neg : Atom → ℝ,
       (∀ i, 0 ≤ pos i ∧ 0 ≤ neg i) ∧ (∀ i ∈ s, |u i| ≤ 1) ∧
@@ -1903,8 +1821,6 @@ theorem weighted_l1_square_le {β : Type*} [Fintype β] (q t : β → ℝ)
     rw [← mul_assoc, Real.mul_self_sqrt (hn _)]
   simpa only [hleft, mul_pow, Real.sq_sqrt (hn _), sq_abs, ht, one_mul] using hh
 
-/-- The squared L1 discrepancy of two full fixed-size mixture word laws.
-After one block is perturbed, its single-draw second moment b is of order K/N. -/
 theorem critical_fixed_sample_l1 (N K : ℕ) (q h : α → ℝ) (b : ℝ)
     (hq0 : ∀ a, 0 ≤ q a) (hq : ∑ a, q a = 1) (hh : ∑ a, q a*h a = 0)
     (hv : ∑ a, q a*h a^2 = b) (hb : 0 ≤ b) (hscale : (N:ℝ)*b ≤ (K:ℝ)/64)
@@ -1943,7 +1859,6 @@ theorem critical_fixed_sample_l1 (N K : ℕ) (q h : α → ℝ) (b : ℝ)
     _ ≤ _ := mul_le_mul_of_nonneg_left hpow (by norm_num)
 
 end CriticalSliced.FixedSample
-
 
 /-! A fixed-sample comparison for arbitrarily many separately perturbed
 coordinates. The bound applies to mixtures of dependent word counts. -/
@@ -2007,8 +1922,6 @@ theorem avg_l1 {w : β → ℝ} (hw : ∀ a, 0 ≤ w a) (hw1 : ∑ a,w a=1)
     _ ≤ avg w n (fun _ => r) := avg_mono hw n _ _ h
     _ = _ := avg_const w hw1 n r
 
-/-- If changing one factor prior changes the conditional sample law by at
-most r in L1, the two product-prior mixtures differ by at most n*r. -/
 theorem product_prior_l1 [Nonempty β] (p q : β → ℝ) (hp : ∀ a, 0 ≤ p a)
     (hq : ∀ a, 0 ≤ q a) (hp1 : ∑ a, p a = 1) (hq1 : ∑ a, q a = 1)
     (n : ℕ) (F : (Fin n → β) → X → ℝ) (r : ℝ)
@@ -2056,7 +1969,6 @@ theorem product_prior_l1 [Nonempty β] (p q : β → ℝ) (hp : ∀ a, 0 ≤ p a
       _ ≤ _ := by push_cast; linarith
 
 end CriticalSliced.Hybrid
-
 
 /-! The critical lower-bound experiment on separated pairs of atoms. These
 are the actual fixed-size word probabilities of the mixed observations. -/
@@ -2115,9 +2027,6 @@ theorem perturbed_word_base {L : ℕ} (ω δ u : Fin L → ℝ) (i : Fin L) (hi 
       cases b <;> simp [mass,score] <;> field_simp <;> ring
     · simp [mass,score,e,Function.update_of_ne e]
 
-/-- Fixed-sample indistinguishability of the two actual product-prior mixtures.
-The baseline masses, perturbation amplitudes, support and matched moments are
-the same quantities as in the lower-bound construction. -/
 theorem multinomial_mixtures {β : Type*} [Fintype β] [Nonempty β] (N K L : ℕ)
     (p q t : β → ℝ) (hp : ∀ a, 0 ≤ p a) (hq : ∀ a, 0 ≤ q a)
     (hp1 : ∑ a, p a = 1) (hq1 : ∑ a, q a = 1) (ht : ∀ a, |t a| ≤ 1)
@@ -2166,7 +2075,6 @@ theorem multinomial_mixtures {β : Type*} [Fintype β] [Nonempty β] (N K L : �
     (2*Real.sqrt ((Real.exp (1/8)/8)^K))^2)
 
 end CriticalSliced.Blocks
-
 
 namespace CriticalSliced.Hybrid
 open Finset CriticalSliced.FixedSample
@@ -2250,9 +2158,6 @@ theorem product_mean_deviation (w f : β → ℝ) (hn : ∀ a, 0 ≤ w a) (hw : 
   apply Real.le_sqrt_of_sq_le
   exact hh.trans hsq
 
-/-- A testing bound for arbitrary statistics and random prior targets. The L1
-term is computed on the actual two marginal data laws, even when the observations
-are dependent after integrating out their parameter. -/
 theorem bayes_absolute (w₀ w₁ : β → ℝ) (h₀ : ∀ b, 0 ≤ w₀ b) (h₁ : ∀ b, 0 ≤ w₁ b)
     (h0 : ∑ b,w₀ b=1) (h1 : ∑ b,w₁ b=1) (L : ℕ)
     (law : (Fin L → β) → X → ℝ) (hn : ∀ y x, 0 ≤ law y x) (hM : ∀ y, ∑ x,law y x=1)
@@ -2311,7 +2216,6 @@ theorem bayes_absolute (w₀ w₁ : β → ℝ) (h₀ : ∀ b, 0 ≤ w₀ b) (h�
   linarith only [h,comp _ h₀ h0 m₀,comp _ h₁ h1 m₁]
 
 end CriticalSliced.Hybrid
-
 
 /-! Minimax separation for the full finite multinomial block experiment. -/
 namespace CriticalSliced.Blocks
@@ -2381,7 +2285,6 @@ theorem difficult_law {β : Type*} [Fintype β] [Nonempty β] (N K L : ℕ)
 
 end CriticalSliced.Blocks
 
-
 /-! Apply the constructed moment-matching priors to the full finite experiment. -/
 namespace CriticalSliced.Blocks
 open Finset CriticalSliced.FixedSample
@@ -2420,7 +2323,6 @@ theorem finite_minimax_lower (N K L : ℕ) (hK : 0 < K)
   exact le_of_eq (by ring)
 end CriticalSliced.Blocks
 
-
 /-! The fixed comparison law can supply an independent sample of any size.
 Averaging over that sample transfers the bound to arbitrary two-sample estimators. -/
 namespace CriticalSliced.Blocks
@@ -2454,7 +2356,6 @@ theorem two_sample_minimax_lower {γ : Type*} [Fintype γ] (N K L : ℕ) (hK : 0
     _ = _ := by
       simp only [abs_mul,abs_of_nonneg (hQ _),mul_sum,mul_assoc,C]
 end CriticalSliced.Blocks
-
 
 /-! The endpoint p=1: equality of the cost in the statement and the integral of
 the absolute difference of the CDFs, including atoms and infinite first moments. -/
@@ -2575,7 +2476,6 @@ theorem transportPower_one_eq_cdf (P Q : Measure ℝ) [IsProbabilityMeasure P] [
 
 end TranLayer
 
-
 /-! A geometric choice of the number of blocks gives logarithmic matching
 degree and satisfies both fixed-sample comparison inequalities explicitly. -/
 namespace CriticalSliced.Blocks
@@ -2669,8 +2569,6 @@ theorem equal_block_signal {K N h D w : ℝ} (hK : 0 ≤ K) (hN : 0 < N)
   rw [eq,Real.sqrt_mul (by positivity),Real.sqrt_sq (by positivity)]
   field_simp
 
-/-- With square-root perturbations the full experiment bound requires only a
-lower bound on block mass, plus its probability normalization. -/
 theorem amplitude_two_sample_lower {γ : Type*} [Fintype γ] (N l : ℕ)
     (hN : 0 < N) (hl : 16 ≤ l) (ω : Fin (4^l) → ℝ)
     (hω : ∀ i, 0 < ω i) (hsum : ∑ i, ω i ≤ 1)
@@ -2690,7 +2588,6 @@ theorem amplitude_two_sample_lower {γ : Type*} [Fintype γ] (N l : ℕ)
   linarith [Nat.cast_nonneg (α := ℝ) l]
 
 end CriticalSliced.Blocks
-
 
 namespace TranAtomicAxis
 open MeasureTheory OMA.S_arxiv_2610_12740
@@ -2729,8 +2626,6 @@ theorem map_project_axis (w : ι → ℝ≥0∞) (hw : ∑ i, w i = 1)
   rw [Measure.map_sum m.aemeasurable]
   simp only [Measure.map_smul,Measure.map_dirac' m,project,real_inner_smul_right]
 
-/-- A finite categorical draw can be mapped directly to an atom, even when
-multiple labels have the same location. -/
 theorem labels_to_axis [MeasurableSpace ι] [MeasurableSingletonClass ι]
     (w : ι → ℝ≥0∞) (hw : ∑ i, w i = 1) (r : ι → ℝ) (v : Point d) :
     MeasurePreserving (fun i => r i • v) (Measure.sum fun i => w i • Measure.dirac i)
@@ -2741,8 +2636,6 @@ theorem labels_to_axis [MeasurableSpace ι] [MeasurableSingletonClass ι]
   simp only [Measure.map_smul,Measure.map_dirac' m]
   rfl
 
-/-- The exact independent two-sample law in the statement is a pushforward
-of two finite categorical sample arrays. -/
 theorem label_samples {α : Type*} [MeasurableSpace α]
     (P Q : Measure α) [IsProbabilityMeasure P] [IsProbabilityMeasure Q]
     (μ ν : ProbabilityMeasure (Point d)) (f g : α → Point d)
@@ -2754,8 +2647,6 @@ theorem label_samples {α : Type*} [MeasurableSpace α]
   exact (measurePreserving_pi (α := fun _ : Fin n => α) (β := fun _ => Point d) (f := fun _ => f) (fun _ : Fin n => P) (fun _ => (μ : Measure (Point d))) (fun _ => hf)).prod
     (measurePreserving_pi (α := fun _ : Fin m => α) (β := fun _ => Point d) (f := fun _ => g) (fun _ : Fin m => Q) (fun _ => (ν : Measure (Point d))) (fun _ => hg))
 
-/-- For a law on one axis all dimension dependence factors into the
-p-th absolute angular moment shared by the projected transport cost. -/
 theorem criticalMoment_axis_factor (p : ℝ) (w : ι → ℝ≥0∞) (hw : ∑ i, w i = 1)
     (r : ι → ℝ) (v : Point d) :
     criticalMoment p (law w hw r v) =
@@ -2844,8 +2735,6 @@ private theorem project_eq_dilate (w : ι → ℝ≥0∞) (hw : ∑ i, w i = 1)
   simp only [Measure.map_smul,Measure.map_dirac' m]
   simp only [mul_comm (project θ v)]
 
-/-- For any two collinear finite laws, sliced cost and critical moment
-carry exactly the same angular factor in every dimension. -/
 theorem slicedPower_axis_factor (p : ℝ) (hp : 0 < p) (v : Point d)
     (w : ι → ℝ≥0∞) (hw : ∑ i, w i=1) (r : ι → ℝ)
     (t : κ → ℝ≥0∞) (ht : ∑ j, t j=1) (s : κ → ℝ) :
@@ -2863,8 +2752,6 @@ namespace TranLayer
 open MeasureTheory Set OMA.S_arxiv_2610_12740
 open scoped ENNReal
 
-/-- Every increasing joint parametrization computes the exact upstream cost,
-including p=1 and laws with point masses. -/
 theorem transport_of_ordered {Ω : Type*} [LinearOrder Ω] [MeasurableSpace Ω]
     (μ : Measure Ω) [IsProbabilityMeasure μ] {X Y : Ω → ℝ}
     (hx : Monotone X) (hy : Monotone Y) (mx : Measurable X) (my : Measurable Y)
@@ -2910,8 +2797,6 @@ private theorem blockMap_monotone {n : ℕ} (lo hi : Fin n → ℝ) (side : Fin 
     generalize (ofLex y).2 = t' at *
     fin_cases s' <;> fin_cases t' <;> simp_all <;> split_ifs <;> simp_all
 
-/-- An ordered block coupling has three labels per block: shared left mass,
-crossing mass and shared right mass. Only the crossing label contributes. -/
 theorem separated_block_cost {n : ℕ} (lo hi : Fin n → ℝ) (side : Fin n → Bool)
     (within : ∀ j, lo j ≤ hi j) (between : ∀ i j, i<j → hi i ≤ lo j)
     (w : Fin n → Fin 3 → ℝ≥0∞) (hw : ∑ j, ∑ t, w j t = 1) {p : ℝ} (hp : 1 ≤ p) :
@@ -2978,9 +2863,6 @@ private theorem collapse_three (l h m a b : ℝ) (ha : 0 ≤ a) (hb : 0 ≤ b)
     rw [← add_assoc,← add_smul,← ENNReal.ofReal_add hb (sub_nonneg.mpr e)]
     congr 3 <;> ring
 
-/-- Exact cost of the finite separated two-atom blocks for every real p ≥ 1.
-The two laws may have arbitrary signed imbalances and identical total
-mass per block. -/
 theorem transportPower_blockLaw {n : ℕ} (lo hi m a b : Fin n → ℝ)
     (within : ∀ j, lo j ≤ hi j) (between : ∀ i j, i<j → hi i ≤ lo j)
     (ha : ∀ j, 0 ≤ a j) (hb : ∀ j, 0 ≤ b j) (am : ∀ j, a j ≤ m j)
@@ -3020,7 +2902,6 @@ theorem transportPower_blockLaw {n : ℕ} (lo hi m a b : Fin n → ℝ)
   simpa [w,splitWeight] using cost
 end TranAtomicAxis
 
-
 namespace TranAtomicAxis
 open MeasureTheory OMA.S_arxiv_2610_12740 CriticalSliced.Blocks
 open scoped ENNReal
@@ -3044,8 +2925,6 @@ private theorem anchored_law {n : ℕ} (lo hi m δ u : Fin n → ℝ)
   have e : m i-(m i/2-δ i*u i)=m i/2+δ i*u i := by ring
   rw [e]
 
-/-- Exact target in the finite fixed-sample testing experiment, including
-the common residual atom at the origin. -/
 theorem radial_block_experiment {n : ℕ} (lo hi m δ u : Fin n → ℝ)
     (nonneg : ∀ j, 0 ≤ lo j) (within : ∀ j, lo j ≤ hi j)
     (between : ∀ i j, i<j → hi i ≤ lo j) (budget : ∑ j, m j ≤ 1)
@@ -3084,12 +2963,9 @@ theorem radial_block_experiment {n : ℕ} (lo hi m δ u : Fin n → ℝ)
   · exact hp
 end TranAtomicAxis
 
-
 namespace TranAtomicAxis
 open MeasureTheory OMA.S_arxiv_2610_12740
 open scoped ENNReal
-/-- The same geometric projection factor multiplies the moment budget and the
-transport signal. It can be divided out in every positive dimension. -/
 theorem angular_factor_bounds {d : ℕ} (v : Direction d) {p : ℝ} (hp : 0 < p) :
     0 < (∫⁻ θ, (ENNReal.ofReal |project θ (v:Point d)|)^p ∂directionLaw d) ∧
     (∫⁻ θ, (ENNReal.ofReal |project θ (v:Point d)|)^p ∂directionLaw d) ≤ 1 := by
@@ -3122,7 +2998,6 @@ theorem angular_factor_bounds {d : ℕ} (v : Direction d) {p : ℝ} (hp : 0 < p)
       _ = 1 := by simp [prob]
 end TranAtomicAxis
 
-
 namespace TranAtomicAxis
 open MeasureTheory OMA.S_arxiv_2610_12740 CriticalSliced.FixedSample
 open scoped ENNReal
@@ -3140,8 +3015,6 @@ private theorem atomWeights_single {α : Type*} [Fintype α] [MeasurableSpace α
   classical
   simp [atomWeights,Measure.sum_apply,Measure.smul_apply,Measure.dirac_apply,Set.indicator_apply]
 
-/-- Exact fixed-sample risk on the finite experiment embedded on an axis.
-Different labels may map to the same point. -/
 theorem sample_loss_sum {α : Type*} [Fintype α] [MeasurableSpace α] [MeasurableSingletonClass α]
     {d : ℕ} (n m : ℕ) (q t : α → ℝ) (hq : ∀ i, 0 ≤ q i) (ht : ∀ i, 0 ≤ t i)
     (Q : ∑ i, ENNReal.ofReal (q i)=1) (H : ∑ i, ENNReal.ofReal (t i)=1)
@@ -3170,13 +3043,9 @@ theorem sample_loss_sum {α : Type*} [Fintype α] [MeasurableSpace α] [Measurab
   ac_rfl
 end TranAtomicAxis
 
-
 namespace TranAtomicAxis
 open MeasureTheory OMA.S_arxiv_2610_12740 CriticalSliced.FixedSample CriticalSliced.Blocks
 open scoped ENNReal
-/-- Embed the calibrated testing lower bound directly into the minimax risk.
-The geometric hypotheses are the moment budget and the value of the
-functional on the chosen finite laws. -/
 theorem minimax_lower_from_blocks {d : ℕ} (N M l : ℕ) (hN : 0<N) (hl : 16≤l)
     (p b A : ℝ) (hA : 0≤A) (v : Point d) (r : Outcome (4^l) → ℝ)
     (ω : Fin (4^l) → ℝ) (hω : ∀ i, 0<ω i) (budget : ∑ i, ω i≤1)
@@ -3215,12 +3084,9 @@ theorem minimax_lower_from_blocks {d : ℕ} (N M l : ℕ) (hN : 0<N) (hl : 16≤
   exact ENNReal.ofReal_le_ofReal h
 end TranAtomicAxis
 
-
 namespace TranAtomicAxis
 open MeasureTheory OMA.S_arxiv_2610_12740 CriticalSliced.Blocks
 open scoped ENNReal
-/-- The radial moment budget uses only each block's total mass and its
-outer radius, uniformly over all perturbations of the two atom weights. -/
 theorem block_moment_budget {n d : ℕ} (lo hi ω δ u : Fin n → ℝ) (p : ℝ) (hp : 0<p)
     (v : Point d) (lo0 : ∀ i, 0≤lo i) (order : ∀ i, lo i≤hi i)
     (budget : ∑ i, ω i≤1) (hδ : ∀ i, 0≤δ i) (cap : ∀ i, δ i≤ω i/2)
@@ -3250,12 +3116,9 @@ theorem block_moment_budget {n d : ℕ} (lo hi ω δ u : Fin n → ℝ) (p : ℝ
   exact add_le_add le_rfl (mul_le_mul_of_nonneg_left bound bot_le)
 end TranAtomicAxis
 
-
 namespace TranAtomicAxis
 open MeasureTheory OMA.S_arxiv_2610_12740 CriticalSliced.Blocks
 open scoped ENNReal
-/-- The critical fixed-sample minimax lower bound from separated pairs.
-The hypotheses involve only their masses, radii, and the angular factor. -/
 theorem separated_minimax_lower {d : ℕ} (N M l : ℕ) (hN : 0<N) (hl : 16≤l)
     (p b D : ℝ) (hp : 1≤p) (hD : 0≤D) (v : Direction d)
     (lo hi ω : Fin (4^l) → ℝ) (hω : ∀ i, 0<ω i) (budget : ∑ i, ω i≤1)
@@ -3293,12 +3156,9 @@ theorem separated_minimax_lower {d : ℕ} (N M l : ℕ) (hN : 0<N) (hl : 16≤l)
       ← Finset.mul_sum,mul_assoc]
 end TranAtomicAxis
 
-
 namespace CriticalSliced.PoissonBlock
 open MeasureTheory ProbabilityTheory
 open scoped NNReal ENNReal
-/-- Replacing the deterministic Fourier cutoff by its data-dependent value
-costs a bounded second moment after taking reciprocals. -/
 theorem sqrt_increment_sq {x s K : ℝ} (x0 : 0 ≤ x) (s0 : 0 ≤ s) (K0 : 0 < K) :
     (Real.sqrt (x+K)-Real.sqrt (s+K))^2  ≤  (x-s)^2/(s+K) := by
   have pos : 0 < s+K := by linarith
@@ -3327,8 +3187,6 @@ theorem cutoff_mean_square {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
     _ = _ := by
       simp_rw [div_eq_mul_inv,ENNReal.ofReal_mul (sq_nonneg _)]
       rw [lintegral_mul_const' _ _ ENNReal.ofReal_ne_top,moment,ENNReal.ofReal_mul hs]
-/-- Uniform exponential envelope for the empirical cutoff correction, also
-for a zero Poisson rate. -/
 theorem poisson_cutoff_envelope (s : ℝ≥0) {η K : ℝ} (hη : 0 ≤ η) (hη1 : η ≤ 1) (hK : 0 < K) :
     (∫ n : ℕ, Real.exp ((n:ℝ)*(η*K/((s:ℝ)+K))) ∂poissonMeasure s)  ≤  Real.exp (2*η*K) := by
   let a := η*K/((s:ℝ)+K)
@@ -3350,10 +3208,7 @@ theorem poisson_cutoff_envelope (s : ℝ≥0) {η K : ℝ} (hη : 0 ≤ η) (hη
 
 end CriticalSliced.PoissonBlock
 
-
 namespace CriticalSliced.Blocks
-/-- Squared inverse powers of the radii balance both the mass budget and
-the powered transport signal of a dyadic pair. -/
 noncomputable def shellMass (p : ℝ) (j : ℕ) : ℝ :=
   (((2:ℝ)^(j+1))^p)⁻¹^2
 
@@ -3397,12 +3252,9 @@ theorem shell_moment (p B : ℝ) (hB : 0≤B) (j : ℕ) :
   field_simp
 end CriticalSliced.Blocks
 
-
 namespace TranAtomicAxis
 open MeasureTheory OMA.S_arxiv_2610_12740 CriticalSliced.Blocks
 open scoped ENNReal
-/-- Explicit dyadic family. Every condition is now scalar and independent
-of the estimator. The second sample can have arbitrary size. -/
 theorem dyadic_minimax_lower {d : ℕ} (N M l : ℕ) (hN : 0<N) (hl : 16≤l)
     (p b B : ℝ) (hp : 1≤p) (hB : 0 ≤ B) (v : Direction d)
     (size : ∀ i : Fin (4^l), (8*l:ℝ)≤128*N*shellMass p i.val) :
@@ -3437,12 +3289,9 @@ theorem dyadic_minimax_lower {d : ℕ} (N M l : ℕ) (hN : 0<N) (hl : 16≤l)
     exact moment
 end TranAtomicAxis
 
-
 namespace CriticalSliced.PoissonBlock
 open MeasureTheory ProbabilityTheory
 open scoped NNReal ENNReal
-/-- Second centered moment of the total Poisson count in the exact form
-needed for the data-dependent cutoff. -/
 theorem poisson_centered_second (s : ℝ≥0) :
     (∫⁻ n : ℕ, ENNReal.ofReal (((n:ℝ)-s)^2) ∂poissonMeasure s)=ENNReal.ofReal s := by
   let w := fun n : ℕ => Real.exp (-(s:ℝ))*(s:ℝ)^n/n.factorial
@@ -3473,8 +3322,6 @@ theorem poisson_centered_second (s : ℝ≥0) :
   change (∑' n : ℕ, ENNReal.ofReal ((((n:ℝ)-s)^2)*w n))=_
   rw [← ENNReal.ofReal_tsum_of_nonneg (fun n => mul_nonneg (sq_nonneg _) (w0 n)) centered.summable,
     centered.tsum_eq]
-/-- The observed total count can replace its expected value in the
-reciprocal cutoff with uniformly bounded mean square error. -/
 theorem poisson_sqrt_cutoff (s : ℝ≥0) {K : ℝ} (hK : 0 < K) :
     (∫⁻ n : ℕ, ENNReal.ofReal ((Real.sqrt ((n:ℝ)+K)-Real.sqrt ((s:ℝ)+K))^2)
       ∂poissonMeasure s) ≤ ENNReal.ofReal ((s:ℝ)/((s:ℝ)+K)) :=
@@ -3482,12 +3329,9 @@ theorem poisson_sqrt_cutoff (s : ℝ≥0) {K : ℝ} (hK : 0 < K) :
     s.property hK (poisson_centered_second s)
 end CriticalSliced.PoissonBlock
 
-
 namespace TranAtomicAxis
 open MeasureTheory OMA.S_arxiv_2610_12740 CriticalSliced.Blocks
 open scoped ENNReal
-/-- After choosing the radial scale, the sphere factor cancels exactly.
-Only the scalar sample-size requirement for the rarest block remains. -/
 theorem dimension_free_block_lower {d : ℕ} (N M l : ℕ) (hN : 0<N) (hl : 16≤l)
     (p b : ℝ) (hp : 1≤p) (hb : 0<b) (v : Direction d)
     (size : ∀ i : Fin (4^l), (8*l:ℝ)≤128*N*shellMass p i.val) :
@@ -3596,8 +3440,6 @@ namespace TranAtomicAxis
 open OMA.S_arxiv_2610_12740 CriticalSliced.Blocks
 open scoped ENNReal
 
-/-- Round a real number of shells down to a power of four, losing at most
-a factor four. The lower threshold is exactly what the block lemma uses. -/
 theorem select_shell_count {x : ℝ} (hx : (4:ℝ)^16 ≤ x) :
     ∃ l : ℕ, 16 ≤ l ∧ (4:ℝ)^l ≤ x ∧ x ≤ 4*(4:ℝ)^l := by
   let q := ⌊x⌋₊
@@ -3610,8 +3452,6 @@ theorem select_shell_count {x : ℝ} (hx : (4:ℝ)^16 ≤ x) :
     have h' : (q:ℝ)+1 ≤ (4:ℝ)^(Nat.log 4 q + 1) := by exact_mod_cast h
     linarith [Nat.lt_floor_add_one x,show (4:ℝ)^(Nat.log 4 q+1)=4*(4:ℝ)^Nat.log 4 q by rw [pow_succ,mul_comm]]
 
-/-- A logarithmic number of shells satisfies the occupancy requirement even
-in the rarest cell. The bound holds simultaneously at every shell. -/
 theorem logarithmic_shell_sizes (N l : ℕ) {p : ℝ} (hN : 0<N) (hp : 1≤p)
     (hL : (4:ℝ)^l*(8*p) ≤ Real.log N) :
     ∀ i : Fin (4^l), (8*l:ℝ) ≤ 128*N*shellMass p i.val := by
@@ -3724,8 +3564,6 @@ namespace CriticalSliced.PoissonBlock
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal NNReal
 
-/-- The count estimator for a positive difference of probabilities. The
-gate removes all contributions past the outer sample maximum. -/
 noncomputable def positivePartEstimate (k K η : ℝ) (A B : ℕ) : ℝ :=
   let T := k*Real.sqrt (η*K/((A:ℝ)+B+K))
   let Z := fun t : ℝ => (1+Complex.I*((t/k:ℝ):ℂ))^A*(1-Complex.I*((t/k:ℝ):ℂ))^B
@@ -3743,8 +3581,6 @@ theorem positivePartEstimate_zero {k K η : ℝ} (hK : 0<K) {A B : ℕ}
   have cap : min 1 (3-(A:ℝ)/((B:ℝ)+K)) ≤ 0 := (min_le_right _ _).trans (by linarith)
   simp [positivePartEstimate,z,max_eq_left cap]
 
-/-- An inner-sample add-one difference can be nonzero only at thresholds
-with a positive outer count and inner count smaller than the taper limit. -/
 theorem positivePartEstimate_inner_support {k K η : ℝ} (hK : 0<K) {A B : ℕ}
     (hne : positivePartEstimate k K η (A+1) B - positivePartEstimate k K η A B ≠ 0) :
     0<B ∧ (A:ℝ)<3*((B:ℝ)+K) := by
@@ -3773,9 +3609,6 @@ private theorem cutoff_binomial_remainder (c : ℂ) (n : ℕ) :
     rw [pow_succ,eq,Nat.cast_succ]
     ring
 
-/-- The real Fourier numerator vanishes to second order at zero for every
-pair of observed counts. This supplies integrability at the lower endpoint
-of the interval used in the positive-part estimator. -/
 theorem positivePart_integrand_integrable (A B : ℕ) {k : ℝ} (hk : k≠0) (u v : ℝ) :
     IntervalIntegrable (fun t : ℝ =>
       (1-((1+Complex.I*((t/k:ℝ):ℂ))^A*(1-Complex.I*((t/k:ℝ):ℂ))^B).re)/t^2) volume u v := by
@@ -3805,9 +3638,6 @@ namespace CriticalSliced.PoissonBlock
 open MeasureTheory ProbabilityTheory
 open scoped NNReal ENNReal
 
-/-- Expected error envelope when replacing the deterministic reciprocal
-Fourier cutoff by the observed one. The estimate is uniform in the total
-Poisson intensity, including intensity zero. -/
 theorem poisson_weighted_cutoff (s : ℝ≥0) {η K : ℝ} (hη : 0≤η) (hη1 : η≤1) (hK : 0<K) :
     (∫⁻ n : ℕ, ENNReal.ofReal ((1+Real.exp (η*K/2)+Real.exp ((n:ℝ)*(η*K/((s:ℝ)+K))/2))*
       |Real.sqrt ((n:ℝ)+K)-Real.sqrt ((s:ℝ)+K)|) ∂poissonMeasure s) ≤
@@ -3868,8 +3698,6 @@ namespace CriticalSliced.PoissonBlock
 open MeasureTheory ProbabilityTheory
 open scoped NNReal
 
-/-- A deterministic Fourier envelope valid at every frequency and count,
-obtained before taking any Poisson expectation. -/
 theorem count_frequency_envelope (A B : ℕ) (x : ℝ) :
     |1-((1+Complex.I*(x:ℂ))^A*(1-Complex.I*(x:ℂ))^B).re| ≤
       1+Real.exp (((A:ℝ)+B)*x^2/2) := by
@@ -3888,8 +3716,6 @@ theorem count_frequency_envelope (A B : ℕ) (x : ℝ) :
     |1-Z.re| ≤ |(1:ℝ)|+|Z.re| := abs_sub _ _
     _ ≤ _ := by rw [abs_one]; exact add_le_add le_rfl ((Complex.abs_re_le_norm Z).trans hn)
 
-/-- For fixed frequency, the expectation of the real integrand is the
-cosine integrand in the absolute-value formula. -/
 theorem mean_fourier_integrand (r s : ℝ≥0) (t k : ℝ) :
     (∫ z : ℕ×ℕ, (1-((1+Complex.I*((t/k:ℝ):ℂ))^z.1*(1-Complex.I*((t/k:ℝ):ℂ))^z.2).re)/t^2
       ∂(poissonMeasure r).prod (poissonMeasure s)) =
@@ -3936,8 +3762,6 @@ private theorem laplace_cos_sub (u : ℝ) (hu : 0<u) :
       have h : 0<1+u^2 := by positivity
       field_simp; ring
 
-/-- The cosine normalization in the positive-part estimator, proved by a
-nonnegative Laplace representation and Tonelli on the two positive axes. -/
 theorem integral_cosine_kernel :
     (∫⁻ t : ℝ in Ioi 0, ENNReal.ofReal ((1-Real.cos t)/t^2))=ENNReal.ofReal (Real.pi/2) := by
   let f := fun t u : ℝ => ENNReal.ofReal (u*Real.exp (-u*t)*(1-Real.cos t))
@@ -3997,8 +3821,6 @@ theorem scaled_cosine_integral (x : ℝ) :
       dsimp [g]; rw [cosEq,mul_pow]; field_simp
     _ = _ := by rw [integral_const_mul,integral_comp_mul_left_Ioi g 0 hp,mul_zero,unit,smul_eq_mul]; field_simp <;> ring
 
-/-- Deterministic-cutoff bias for the cosine representation, uniformly
-over both rates. This is the bias before the observed-count cutoff and taper. -/
 theorem truncated_positive_part_bias (a c : ℝ) {T : ℝ} (hT : 0<T) :
     |(c-a)/2 + (∫ t in (0:ℝ)..T, (1-Real.cos ((a-c)*t))/t^2)/Real.pi - max (c-a) 0| ≤
       2/(Real.pi*T) := by
@@ -4044,8 +3866,6 @@ end CriticalSliced.PoissonBlock
 namespace CriticalSliced.PoissonBlock
 open MeasureTheory Set
 
-/-- Integrating a bounded Fourier numerator between two positive cutoffs
-costs their reciprocal difference, with no ordering hypothesis. -/
 theorem change_fourier_cutoff {a b C : ℝ} (ha : 0<a) (hb : 0<b) (hC : 0≤C)
     (f : ℝ → ℝ) (bound : ∀ t ∈ uIcc a b, |f t| ≤ C) :
     |∫ t in a..b, f t/t^2| ≤ C*|a⁻¹-b⁻¹| := by
@@ -4073,8 +3893,6 @@ namespace CriticalSliced.PoissonBlock
 open MeasureTheory ProbabilityTheory Set
 open scoped NNReal ENNReal
 
-/-- Absolute difference between the integrals at the observed and expected
-cutoffs, averaged under the two original independent Poisson count laws. -/
 theorem observed_cutoff_error (r s : ℝ≥0) {k K η : ℝ} (hk : 0<k) (hK : 0<K)
     (hη : 0<η) (hη1 : η≤1) :
     let S := (r:ℝ)+s
@@ -4142,8 +3960,6 @@ end CriticalSliced.PoissonBlock
 namespace CriticalSliced.PoissonBlock
 open MeasureTheory ProbabilityTheory
 
-/-- A uniform Taylor remainder for a product of linear factors. The
-exponential dependence on degree has finite mean for Poisson counts. -/
 private theorem product_linear_error (cs : List ℂ) (hc : ∀ c ∈ cs, ‖c‖ ≤ 1)
     (x R : ℝ) (hx : |x|≤R) :
     ‖(cs.map (fun c => 1+c*(x:ℂ))).prod-(1+cs.sum*(x:ℂ))‖ ≤ x^2*(2+R)^cs.length := by
@@ -4189,8 +4005,6 @@ private theorem product_linear_error (cs : List ℂ) (hc : ∀ c ∈ cs, ‖c‖
     nlinarith [mul_le_mul_of_nonneg_right hcoeff (sq_nonneg x),
       mul_le_mul_of_nonneg_right (sz cs.length) (sq_nonneg x)]
 
-/-- Uniform integrable majorant at all frequencies up to a fixed cutoff,
-including the removable singularity at zero. -/
 theorem uniform_integrand_bound (A B : ℕ) {k T : ℝ} (hk : 0<k) (hT : 0≤T)
     (t : ℝ) (ht : |t|≤T) :
     |(1-((1+Complex.I*((t/k:ℝ):ℂ))^A*(1-Complex.I*((t/k:ℝ):ℂ))^B).re)/t^2| ≤
@@ -4220,9 +4034,6 @@ namespace CriticalSliced.PoissonBlock
 open MeasureTheory ProbabilityTheory Set
 open scoped NNReal
 
-/-- Nonasymptotic fixed-cutoff identity for the random count estimator.
-The exchange of expectation and integration uses joint integrability down
-to frequency zero under the actual product Poisson law. -/
 theorem expected_fixed_cutoff (r s : ℝ≥0) {k T : ℝ} (hk : 0<k) (hT : 0≤T) :
     (∫ z : ℕ×ℕ, (∫ t in (0:ℝ)..T,
       (1-((1+Complex.I*((t/k:ℝ):ℂ))^z.1*(1-Complex.I*((t/k:ℝ):ℂ))^z.2).re)/t^2)
@@ -4260,8 +4071,6 @@ namespace CriticalSliced.PoissonBlock
 open MeasureTheory ProbabilityTheory
 open scoped NNReal
 
-/-- Bias of the fixed-cutoff Poisson Fourier term after adding the mean
-of the signed count term. This is uniform in both Poisson intensities. -/
 theorem poisson_fixed_cutoff_bias (r s : ℝ≥0) {k T : ℝ} (hk : 0<k) (hT : 0<T) :
     |((s:ℝ)/k-(r:ℝ)/k)/2 +
       (∫ z : ℕ×ℕ, (∫ t in (0:ℝ)..T,
@@ -4279,8 +4088,6 @@ namespace CriticalSliced.PoissonBlock
 open MeasureTheory ProbabilityTheory
 open scoped NNReal ENNReal
 
-/-- In the large inner-intensity regime the gate is exponentially rare even
-after weighting by the outer count plus the smoothing parameter. -/
 theorem rare_gate_weight (r s : ℝ≥0) {K : ℝ} (hK : 0≤K)
     (sep : 16*((s:ℝ)+K) ≤ r) :
     (∫⁻ z : ℕ×ℕ, ENNReal.ofReal (if (z.1:ℝ)<3*((z.2:ℝ)+K) then (z.2:ℝ)+K else 0)
@@ -4356,8 +4163,6 @@ private theorem product_binomial_bounds (cs : List ℂ) (hc : ∀ c ∈ cs, ‖c
       rw [norm_mul] at e
       nlinarith only [e,h2,mul_le_mul z h1 (norm_nonneg _) (abs_nonneg x)]
 
-/-- Up to the inverse total count, the Fourier numerator has a quadratic
-bound with polynomial dependence on the counts. -/
 theorem low_frequency_numerator (A B : ℕ) (x : ℝ)
     (hx : ((A:ℝ)+B)*|x| ≤ 1) :
     |1-((1+Complex.I*(x:ℂ))^A*(1-Complex.I*(x:ℂ))^B).re| ≤ (((A:ℝ)+B)*x)^2 := by
@@ -4419,8 +4224,6 @@ private theorem two_region_integral (f : ℝ → ℝ) {L T C : ℝ} (hL : 0<L) (
   apply (abs_add_le _ _).trans
   nlinarith [first L⁻¹ (inv_pos.mpr hL).le le_rfl,mul_nonneg hC (inv_pos.mpr hT).le]
 
-/-- A samplewise linear bound on the magnitude of the observed Fourier integral,
-including samples with zero total count. -/
 theorem empirical_fourier_magnitude (A B : ℕ) {k K η : ℝ} (hk : 0<k) (hK : 0<K) (hη : 0<η) :
     let n := (A:ℝ)+B
     let T := k*Real.sqrt (η*K/(n+K))
@@ -4460,8 +4263,6 @@ namespace CriticalSliced.PoissonBlock
 open MeasureTheory ProbabilityTheory
 open scoped NNReal ENNReal
 
-/-- The actual gated estimator is controlled by the outer count. This
-bound also enforces the zero-outer-count rule for tail integration. -/
 theorem positivePart_outer_envelope (A B : ℕ) {k K η : ℝ}
     (hk : 0<k) (hK : 0<K) (hη : 0<η) :
     let C := 4*(1+(2+Real.exp (η*K/2))/Real.pi)/k
@@ -4496,9 +4297,6 @@ theorem positivePart_outer_envelope (A B : ℕ) {k K η : ℝ}
           · exact Or.inl z
           · exact Or.inr (le_of_not_gt (fun lt => active ⟨z,lt⟩))),abs_zero,mul_zero]
 
-/-- When the inner intensity is at least sixteen times the outer intensity
-plus K, the target positive part vanishes and the expected absolute error
-of the implemented estimator decays exponentially. -/
 theorem positivePart_rare_error (r s : ℝ≥0) {k K η : ℝ} (hk : 0<k) (hK : 0<K) (hη : 0<η)
     (sep : 16*((s:ℝ)+K) ≤ r) :
     (∫⁻ z : ℕ×ℕ, ENNReal.ofReal |positivePartEstimate k K η z.1 z.2-max (((s:ℝ)-(r:ℝ))/k) 0|
@@ -4545,8 +4343,6 @@ private theorem count_mean (s : ℝ≥0) :
   exact (ENNReal.ofReal_tsum_of_nonneg (fun n => mul_nonneg (Nat.cast_nonneg n) (w0 n)) first.summable).symm.trans
     (congrArg ENNReal.ofReal first.tsum_eq)
 
-/-- In the far tail the expected magnitude vanishes linearly with the
-outer intensity. The bound includes zero outer intensity. -/
 theorem positivePart_tail_mean (r s : ℝ≥0) {k K η : ℝ} (hk : 0<k) (hK : 0<K) (hη : 0<η) :
     (∫⁻ z : ℕ×ℕ, ENNReal.ofReal |positivePartEstimate k K η z.1 z.2|
       ∂(poissonMeasure r).prod (poissonMeasure s)) ≤
@@ -4576,8 +4372,6 @@ end CriticalSliced.PoissonBlock
 namespace CriticalSliced.PoissonBlock
 open MeasureTheory Set
 
-/-- Absolute uniform bound on all positive partial sine integrals, used
-for the add-one difference at a fixed cutoff. -/
 theorem partial_sine_integral (R : ℝ) (hR : 0≤R) :
     |∫ x in (0:ℝ)..R, Real.sinc x| ≤ 4 := by
   have first (a : ℝ) (ha : 0≤a) (h : a≤1) : |∫ x in (0:ℝ)..a, Real.sinc x| ≤ 1 := by
@@ -4621,8 +4415,6 @@ end CriticalSliced.PoissonBlock
 
 namespace CriticalSliced.PoissonBlock
 
-/-- Finite geometric representation of the angular amplitude. This also
-defines its continuous extension at zero angle (cosine equal to one). -/
 noncomputable def secantAmplitude (S : ℕ) (x : ℝ) : ℝ :=
   (∑ j ∈ Finset.range S, x⁻¹^(j+1))/(1+x)
 
@@ -4667,8 +4459,6 @@ end CriticalSliced.PoissonBlock
 namespace CriticalSliced.PoissonBlock
 open MeasureTheory Set
 
-/-- A monotone weight costs at most twice its endpoint value times a
-uniform bound on the primitive of the oscillatory integrand. -/
 private theorem increasing_weight_integral {V M : ℝ} (hV : 0≤V) (hM : 0≤M)
     (w w' g g' : ℝ → ℝ) (hw : 0≤w 0) (hg : g 0=0)
     (dw : ∀ x ∈ uIcc 0 V, HasDerivAt w (w' x) x)
@@ -4696,8 +4486,6 @@ private theorem increasing_weight_integral {V M : ℝ} (hV : 0≤V) (hM : 0≤M)
   rw [abs_mul,abs_of_nonneg val]
   nlinarith only [rest,mul_le_mul_of_nonneg_left (bound V right) val,mul_nonneg hw hM]
 
-/-- The fixed-cutoff add-one sine term stays bounded independently of its
-frequency for a nonnegative, increasing smooth prefactor. -/
 theorem weighted_sine_integral {V D : ℝ} (hV : 0≤V) (hD : 0<D)
     (w w' : ℝ → ℝ) (hw : 0≤w 0)
     (dw : ∀ x ∈ uIcc 0 V, HasDerivAt w (w' x) x)
@@ -4722,8 +4510,6 @@ end CriticalSliced.PoissonBlock
 namespace CriticalSliced.PoissonBlock
 open MeasureTheory Set
 
-/-- Oscillation suppresses the integral of an increasing amplitude by the
-inverse frequency, with only the terminal value entering the bound. -/
 theorem oscillatory_amplitude {V D : ℝ} (hV : 0≤V) (hD : D≠0)
     (w w' : ℝ → ℝ) (start : 0≤w 0)
     (dw : ∀ x ∈ uIcc 0 V, HasDerivAt w (w' x) x)
@@ -4745,8 +4531,6 @@ end CriticalSliced.PoissonBlock
 namespace CriticalSliced.PoissonBlock
 open MeasureTheory Set
 
-/-- At separated counts the angular amplitude contributes at most twice
-its endpoint bound divided by the count difference. -/
 theorem secant_oscillation (S : ℕ) {V D : ℝ} (hV : 0<V) (hpi : V<Real.pi/2) (hD : D≠0) :
     |∫ x in (0:ℝ)..V, secantAmplitude S (Real.cos x)*Real.cos (D*x)| ≤
       2*(S*(Real.cos V)⁻¹^S)/|D| := by
@@ -4785,8 +4569,6 @@ end CriticalSliced.PoissonBlock
 namespace CriticalSliced.PoissonBlock
 open MeasureTheory
 
-/-- With the actual data-dependent angular cutoff, sign separation removes
-the total-count factor from the oscillatory remainder. -/
 theorem separated_count_oscillation (S : ℕ) {η K D : ℝ} (hη : 0<η) (hK : 0<K)
     (hD : D≠0) (sep : (S:ℝ) ≤ 3*|D|) :
     let V := Real.arctan (Real.sqrt (η*K/((S:ℝ)+K)))
@@ -4817,8 +4599,6 @@ namespace CriticalSliced.PoissonBlock
 open MeasureTheory ProbabilityTheory
 open scoped NNReal ENNReal
 
-/-- Linear-in-tail-probability bias of the implemented estimator. This
-bound is suitable for integrating arbitrarily far out on the line. -/
 theorem positivePart_tail_bias (r s : ℝ≥0) {k K η : ℝ} (hk : 0<k) (hK : 0<K) (hη : 0<η) :
     let C := 4*(1+(2+Real.exp (η*K/2))/Real.pi)*(1+K)+1
     |(∫ z : ℕ×ℕ, positivePartEstimate k K η z.1 z.2 ∂(poissonMeasure r).prod (poissonMeasure s))-
@@ -4847,8 +4627,6 @@ end CriticalSliced.PoissonBlock
 namespace CriticalSliced.PoissonBlock
 open MeasureTheory Set
 
-/-- Changing the cutoff after adding either count costs a bounded amount
-uniformly over the two original counts. The integrand uses the new counts. -/
 theorem add_one_cutoff_error (A B S : ℕ) (tot : A+B=S+1) {k K η : ℝ}
     (hk : 0<k) (hK : 1≤K) (hη : 0<η) :
     let T := fun n : ℝ => k*Real.sqrt (η*K/(n+K))
@@ -4901,8 +4679,6 @@ end CriticalSliced.PoissonBlock
 
 namespace CriticalSliced.PoissonBlock
 
-/-- Exact polar decomposition of the count statistic, with a signed
-frequency. This identity applies before taking expectations. -/
 theorem count_polar_form (A B : ℕ) (x : ℝ) :
     (1+Complex.I*(x:ℂ))^A*(1-Complex.I*(x:ℂ))^B =
     ((Real.sqrt (1+x^2):ℝ):ℂ)^(A+B) *
@@ -4925,8 +4701,6 @@ theorem count_polar_form (A B : ℕ) (x : ℝ) :
   simp only [Complex.ofReal_mul,Complex.ofReal_sub,Complex.ofReal_neg,Complex.ofReal_natCast]
   congr 2 <;> ring
 
-/-- At a fixed frequency, the two nonlinear add-one increments are
-opposites and depend only on the imaginary part of the old statistic. -/
 theorem count_real_add_one (A B : ℕ) (x : ℝ) :
     let Z := fun a b : ℕ => (1+Complex.I*(x:ℂ))^a*(1-Complex.I*(x:ℂ))^b
     (1-(Z (A+1) B).re)-(1-(Z A B).re) = x*(Z A B).im ∧
@@ -4962,8 +4736,6 @@ private theorem arctan_reciprocal_error {x : ℝ} (hx : 0<x) :
     have bounded : x/(1+x^2)≤x := (div_le_iff₀ den).mpr (by nlinarith [mul_nonneg hx.le (sq_nonneg x)])
     linarith
 
-/-- Local approximation of the imaginary Fourier integrand by the derivative
-of a bounded sine integral. Its error vanishes linearly at zero. -/
 theorem count_sine_primitive_error (S : ℕ) (D : ℝ) {x E : ℝ} (hx : 0<x)
     (cap : Real.exp ((S:ℝ)*x^2/2)≤E) :
     |Real.sqrt (1+x^2)^S * Real.sin (D*Real.arctan x)/x -
@@ -5019,8 +4791,6 @@ private theorem partial_sine_integral_signed (R : ℝ) :
   rw [intervalIntegral.integral_symm,← eq]
   simpa using partial_sine_integral (-R) (by linarith)
 
-/-- Uniform, signed-frequency bound on the normalized fixed-cutoff
-add-one integral. There is no factor depending on the count difference. -/
 theorem fixed_count_sine_bound (S : ℕ) (D : ℝ) {X : ℝ} (hX : 0≤X) :
     |∫ x in (0:ℝ)..X, Real.sqrt (1+x^2)^S * Real.sin (D*Real.arctan x)/x| ≤
       4 + ((S:ℝ)*Real.exp ((S:ℝ)*X^2/2)+1)*X^2 := by
@@ -5064,8 +4834,6 @@ end CriticalSliced.PoissonBlock
 namespace CriticalSliced.PoissonBlock
 open MeasureTheory
 
-/-- Increment of the observed Fourier integral at the old cutoff. Either
-coordinate can increase; the bound is uniform over both counts. -/
 theorem fixed_cutoff_add_one (A B : ℕ) {k K η : ℝ} (hk : 0<k) (hK : 1≤K)
     (hη : 0<η) :
     let n := (A:ℝ)+B
@@ -5143,8 +4911,6 @@ noncomputable def rawPositivePart (k K η : ℝ) (A B : ℕ) : ℝ :=
   ((B:ℝ)-A)/(2*k)+(∫ t in (0:ℝ)..k*Real.sqrt (η*K/((A:ℝ)+B+K)),
     (1-((1+Complex.I*((t/k:ℝ):ℂ))^A*(1-Complex.I*((t/k:ℝ):ℂ))^B).re)/t^2)/Real.pi
 
-/-- Pathwise bounded differences for the *whole* untapered estimator:
-both the counts in the numerator and the observed cutoff change. -/
 theorem rawPositivePart_add_one (A B : ℕ) {k K η : ℝ} (hk : 0<k) (hK : 1≤K) (hη : 0<η) :
     let E := Real.exp (η*K/2)
     let L := 1/(2*k)+((4+η*K*E)/k+(1+E)/(k*Real.sqrt (η*K)))/Real.pi
@@ -5241,8 +5007,6 @@ private theorem raw_size (A B : ℕ) {k K η : ℝ} (hk : 0<k) (hK : 0<K) (hη :
   apply (add_le_add first (div_le_div_of_nonneg_right h Real.pi_pos.le)).trans_eq
   dsimp [U]; ring
 
-/-- Uniform pathwise bounds for both add-one differences of the implemented
-estimator, including the exceptional jump from zero to one outer observation. -/
 theorem positivePartEstimate_add_one (A B : ℕ) {k K η : ℝ} (hk : 0<k) (hK : 1≤K) (hη : 0<η) :
     let E := Real.exp (η*K/2)
     let U := (1+(2+E)/Real.pi)/k
@@ -5296,8 +5060,6 @@ end CriticalSliced.PoissonBlock
 namespace CriticalSliced.PoissonBlock
 open MeasureTheory Set
 
-/-- Exact angular representation of the observed Fourier term under the
-substitution t = k tan v. The endpoint at zero is included. -/
 theorem count_angular_integral (A B : ℕ) {k X : ℝ} (hk : 0<k) (hX : 0≤X) :
     let V := Real.arctan X
     let D := (A:ℝ)-B
@@ -5370,8 +5132,6 @@ private theorem angular_metric_integrable (D : ℝ) {V : ℝ} (hV : 0≤V) (hp :
   rw [uIoc_of_le hV] at hx
   exact angular_metric_bound D hx.1 (hx.2.trans_lt hp)
 
-/-- Changing the angular denominator from sin² v to v² gives a
-uniformly bounded error, independently of the count frequency. -/
 theorem angular_metric_error (D : ℝ) {V : ℝ} (hV : 0≤V) (hpi : V<Real.pi/2) :
     |∫ v in (0:ℝ)..V, (1-Real.cos (D*v))*(1/(Real.sin v)^2-1/v^2)| ≤ 2*V := by
   have e := intervalIntegral.norm_integral_le_of_norm_le_const (a:=0) (b:=V) (C:=2)
@@ -5385,9 +5145,6 @@ end CriticalSliced.PoissonBlock
 namespace CriticalSliced.PoissonBlock
 open MeasureTheory Set
 
-/-- In the sign-separated regime, the empirical positive-part estimator
-differs from the observed positive part by an inverse-cutoff term and
-an exponential envelope independent of the observed counts. -/
 theorem raw_separated_error (A B : ℕ) {k K η : ℝ} (hk : 0<k) (hK : 0<K) (hη : 0<η)
     (different : (A:ℝ)-B ≠ 0) (sep : (A:ℝ)+B ≤ 3*|(A:ℝ)-B|) :
     let X := Real.sqrt (η*K/((A:ℝ)+B+K))
@@ -5460,8 +5217,6 @@ end CriticalSliced.PoissonBlock
 
 namespace CriticalSliced.PoissonBlock
 
-/-- Samplewise price of tapering and zero-outer-count truncation. It is
-bounded by a constant plus the square root of the observed total count. -/
 theorem observed_taper_error (A B : ℕ) {k K η : ℝ} (hk : 0<k) (hK : 0<K)
     (hη : 0<η) (hη1 : η≤1) :
     let n := (A:ℝ)+B+K
@@ -5557,8 +5312,6 @@ private theorem poisson_coordinate_means (r s : ℝ≥0) :
     exact (measurePreserving_snd (μ:=poissonMeasure r) (ν:=poissonMeasure s)).lintegral_comp
       (measurable_of_countable (fun n : ℕ => ENNReal.ofReal (n:ℝ))) |>.trans (count_mean s)
 
-/-- Jensen bound for the observed square-root cutoff under the product
-Poisson law, including zero intensities. -/
 theorem expected_sqrt_count (r s : ℝ≥0) {K : ℝ} (hK : 0<K) :
     let P := (poissonMeasure r).prod (poissonMeasure s)
     let f := fun z : ℕ×ℕ => Real.sqrt ((z.1:ℝ)+z.2+K)
@@ -5677,8 +5430,6 @@ theorem expected_taper_error (r s : ℝ≥0) {k K η : ℝ} (hk : 0<k) (hK : 0<K
   apply (add_le_add (mul_le_mul_of_nonneg_left mq a0) (le_refl b)).trans_eq
   dsimp [a,b]; ring
 
-/-- A local bias bound uniform over the inner intensity. Only the outer
-intensity enters the square root, as required for integration over tails. -/
 theorem positivePart_outer_sqrt_bias (r s : ℝ≥0) {k K η : ℝ} (hk : 0<k) (hK : 0<K)
     (hη : 0<η) (hη1 : η≤1) :
     let P := (poissonMeasure r).prod (poissonMeasure s)
@@ -5845,8 +5596,6 @@ noncomputable def hingeBias (k K η : ℝ) (r s : ℝ≥0) : ℝ :=
   |(∫ z : ℕ×ℕ, positivePartEstimate k K η z.1 z.2 ∂(poissonMeasure r).prod (poissonMeasure s))
       - max (((s:ℝ)-r)/k) 0|
 
-/-- Both local estimates expressed as a function of the outer tail probability t.
-The inner intensity is arbitrary, so this same envelope applies across the entire inner integration. -/
 theorem scaled_hinge_bias (r t : ℝ≥0) {k K η : ℝ}
     (hk : 0 < k) (hK : 1 ≤ K) (hη : 0 < η) (hη1 : η ≤ 1) :
     let U := 128 / (k * Real.sqrt η)
@@ -5930,8 +5679,6 @@ theorem radial_cutoff_identities {p J k : ℝ} (hp : 1 ≤ p) (hJ : 0 < J) (hk :
   rw [show R/a=k^(1/(2*p)) by dsimp [R]; field_simp, Real.log_rpow k0]
   exact mul_le_of_le_one_left (Real.log_nonneg hk) q1
 
-/-- If the bandwidth equals log(log k) and the exponential rate is small,
-the extra K sqrt(K) factor is absorbed by sqrt(log k). -/
 theorem bandwidth_remainder {k K η : ℝ} (hk : 0 < Real.log k)
     (hK : K = Real.log (Real.log k)) (hlarge : 128 ≤ K) (hη' : η ≤ 1/16) :
     K * Real.exp (2*η*K) * Real.sqrt K ≤ Real.sqrt (Real.log k) := by
@@ -5964,8 +5711,6 @@ namespace CriticalSliced.PoissonBlock
 open MeasureTheory Set
 open scoped NNReal ENNReal
 
-/-- At the critical moment scale, the radial integral of the exact estimator bias
-is linear in J. The bound applies to any inner intensity profile. -/
 theorem hingeBias_sup_moment_rate {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
     {X : Ω → ℝ} (hX : AEMeasurable X μ) (hX0 : 0 ≤ᵐ[μ] X)
     {p J k K η : ℝ} (hp : 1 ≤ p) (hJ : 0 < J) (hk : 1 ≤ k)
@@ -6058,8 +5803,6 @@ namespace CriticalSliced.PoissonBlock
 open MeasureTheory Set
 open scoped NNReal ENNReal
 
-/-- Explicit critical order for the radial integral, uniform in the entire
-inner intensity, at bandwidth log(log k). -/
 theorem hingeBias_critical_rate {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
     {X : Ω → ℝ} (hX : AEMeasurable X μ) (hX0 : 0 ≤ᵐ[μ] X)
     {p J k K η : ℝ} (hp : 1≤p) (hJ : 0<J) (hk : 1≤k) (hlog : 1≤Real.log k)
@@ -6122,8 +5865,6 @@ lemma triangular_weight {p y : ℝ} (hp : 1 < p) (hy : 0 < y) :
   congr 1
   ring
 
-/-- Integrated local estimation bias on a full transport half-plane. The inner
-Poisson intensity may depend on both thresholds. -/
 theorem hingeBias_triangular {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
     {X : Ω → ℝ} (hX : AEMeasurable X μ) (hX0 : 0 ≤ᵐ[μ] X) (inner : ℝ → ℝ → ℝ≥0)
     {p J k K η : ℝ} (hp : 1 < p) (hJ : 0 < J) (hk : 1 ≤ k) (hK : 1 ≤ K)
@@ -6200,8 +5941,6 @@ lemma sum_blocks_six (b : ℕ → ℝ) (n : ℕ) :
     rw [h, Finset.sum_range_succ]
     ring
 
-/-- Uniform-rank bound. The first H ranks may use the sample maximum and the
-rest use an ordinary order statistic indexed by rank divided by six. -/
 theorem rank_cutoff_sum (M H : ℕ) {w : ℝ} (hw : 0 ≤ w) {b : ℕ → ℝ} (hb : ∀ i, 0 ≤ b i) :
     (∑ r ∈ Finset.range (M+1), if r<H then w else b (r/6)) ≤
       H*w + 6 * ∑ j ∈ Finset.range (M+1), b j := by
@@ -6254,8 +5993,6 @@ private lemma count_prefix_le_one (k : ℝ≥0) (n : ℕ) : countPrefix k n ≤ 
     simpa only [poissonMeasure_real_singleton] using (hasSum_one_poissonMeasure k)
   exact (hs.summable.sum_le_tsum (range n) (fun i _ => measureReal_nonneg)).trans_eq hs.tsum_eq
 
-/-- The precise truncated crossing coefficient in the telescoping proof of the
-one-dimensional Poisson Poincaré inequality, with the boundary term retained. -/
 theorem poisson_crossing_identity (k : ℝ≥0) (j N : ℕ) (hjN : j ≤ N) :
     (∑ a ∈ range (j+1), ∑ b ∈ Ico (j+1) (N+1),
       (poissonMeasure k).real {a} * (poissonMeasure k).real {b} * ((b:ℝ) - a)) =
@@ -6305,8 +6042,6 @@ private lemma rank_telescoping (f : ℕ → ℝ) {a b : ℕ} (hab : a ≤ b) :
     ring
   simpa only [tel, Nat.card_Ico, Nat.cast_sub hab] using h
 
-/-- Finite Poisson Poincaré bound in pair-difference form. It includes the
-truncated tail without normalizing the restriction of the Poisson law. -/
 theorem poisson_pair_energy_bound (k : ℝ≥0) (N : ℕ) (f : ℕ → ℝ) :
     (∑ a ∈ range (N+1), ∑ b ∈ range (N+1), if a<b then
       (poissonMeasure k).real {a} * (poissonMeasure k).real {b} * (f b-f a)^2 else 0) ≤
@@ -6373,8 +6108,6 @@ namespace CriticalSliced.Ranks
 open MeasureTheory ProbabilityTheory Finset
 open scoped NNReal ENNReal BigOperators
 
-/-- The two independent copies of a Poisson count give the sharp add-one
-Dirichlet form after summing their squared differences over ordered pairs. -/
 theorem poisson_pair_poincare (k : ℝ≥0) (f : ℕ → ℝ) :
     (∑' z : ℕ×ℕ, ENNReal.ofReal (if z.1 < z.2 then
        (poissonMeasure k).real {z.1}*(poissonMeasure k).real {z.2}*(f z.2-f z.1)^2 else 0)) ≤
@@ -6422,8 +6155,6 @@ namespace CriticalSliced.Ranks
 open MeasureTheory ProbabilityTheory
 open scoped NNReal ENNReal
 
-/-- The Poisson Poincaré inequality for an arbitrary square-integrable
-function of the count, in the extended nonnegative normalization. -/
 theorem poisson_count_variance (k : ℝ≥0) (f : ℕ → ℝ) (hf : MemLp f 2 (poissonMeasure k)) :
     evariance f (poissonMeasure k) ≤ (k:ℝ≥0∞) *
       ∫⁻ j : ℕ, ENNReal.ofReal ((f (j+1)-f j)^2) ∂poissonMeasure k := by
@@ -6484,9 +6215,6 @@ noncomputable def rankHeight {n : ℕ} (Y : Fin n → ℝ) (H r : ℕ) : ℝ :=
 private lemma positiveOrder_nonneg {n : ℕ} (Y : Fin n → ℝ) (j : ℕ) :
     0 ≤ positiveOrder Y j := by unfold positiveOrder; split_ifs <;> simp
 
-/-- Removing the observation at index i from a descending tuple leaves at
-least i observations above any threshold strictly smaller than that observation.
-Equal sample values are allowed. -/
 lemma rank_le_leave_one_tail {n : ℕ} (Y : Fin n → ℝ) (hY : Antitone Y)
     (i : Fin n) {x : ℝ} (hx : x < Y i) :
     i.val ≤ (univ.filter (fun j => j≠i ∧ x<Y j)).card := by
@@ -6501,8 +6229,6 @@ lemma rank_le_leave_one_tail {n : ℕ} (Y : Fin n → ℝ) (hY : Antitone Y)
   change i.val < s.card at h
   omega
 
-/-- A nonzero bounded difference in the first sample forces the threshold to
-lie below the rank-adapted order statistic of the second sample. -/
 theorem inner_increment_rank_support {n : ℕ} (Y : Fin n → ℝ) (hY : Antitone Y)
     {y k K η : ℝ} (r H A : ℕ) (hrA : r≤A) (hK : 0<K) (hH : 6*(K+2)≤(H:ℝ))
     (hchange : positivePartEstimate k K η (A+1) (univ.filter (fun j => y<Y j)).card ≠
@@ -6533,8 +6259,6 @@ theorem inner_increment_rank_support {n : ℕ} (Y : Fin n → ℝ) (hY : Antiton
   change y < positiveOrder Y j
   simpa only [positiveOrder,dif_pos hjn] using hgt.trans_le (le_max_left _ 0)
 
-/-- Summing the rank-truncated height over the possible inner ranks costs only
-H+6 times the sum of outer moments, independently of both sample sizes. -/
 theorem rankHeight_moment_sum {n : ℕ} (Y : Fin n → ℝ) (M H : ℕ) {q : ℝ} (hq : 0<q) :
     (∑ r ∈ range (M+1), (rankHeight Y H r)^q) ≤
       ((H:ℝ)+6)*∑ i : Fin n, (max (Y i) 0)^q := by
@@ -6585,15 +6309,11 @@ private lemma poisson_cast_integral (k : ℝ≥0) :
   rw [integral_poissonMeasure]
   simpa only [w,smul_eq_mul,mul_comm] using h1.tsum_eq
 
-/-- Averaging the number of outer points against the reciprocal number of
-possible inner ranks gives an exact factor strictly below one. -/
 theorem poisson_rank_factor (k : ℝ≥0) (hk : 0<k) :
     (∫ z : ℕ×ℕ, ((z.1:ℝ)+1)⁻¹ * z.2 ∂(poissonMeasure k).prod (poissonMeasure k)) =
       1-Real.exp (-(k:ℝ)) := by
   rw [integral_prod_mul (fun a : ℕ => ((a:ℝ)+1)⁻¹) (fun b : ℕ => (b:ℝ)), poisson_reciprocal k hk, poisson_cast_integral, div_mul_cancel₀ _ (show (k:ℝ)≠0 from ne_of_gt hk)]
 
-/-- The rank moment budget integrates under the actual i.i.d. product law
-of a sample of arbitrary size, with a deterministic empirical ordering. -/
 theorem iid_order_budget (ν : Measure ℝ) [IsProbabilityMeasure ν] (n M H : ℕ) {q : ℝ} (hq : 0<q)
     (perm : (Fin n → ℝ) → Equiv.Perm (Fin n)) :
     (∫⁻ x : Fin n → ℝ, ENNReal.ofReal (∑ r ∈ range (M+1),
@@ -6637,8 +6357,6 @@ lemma measurable_directionMoment {d : ℕ} (p : ℝ) (μ : ProbabilityMeasure (P
     fun_prop
   exact h.lintegral_prod_right'
 
-/-- Dimension-free averaging of the scalar square-root moment scale, under exactly
-the moment budget in the original minimax experiment. -/
 theorem projection_scale_average {d : ℕ} (p : ℝ) (μ ν : ProbabilityMeasure (Point d))
     {b : ℝ} (hμ : criticalMoment p μ ≤ ENNReal.ofReal b) (hν : criticalMoment p ν ≤ ENNReal.ofReal b) :
     (∫⁻ θ, (directionMoment p μ θ + directionMoment p ν θ) ^ (1/2 : ℝ) ∂directionLaw d) ≤
@@ -6655,8 +6373,6 @@ theorem projection_scale_average {d : ℕ} (p : ℝ) (μ ν : ProbabilityMeasure
       exact lintegral_add_left ((measurable_directionMoment p μ).pow_const _) _
     _ ≤ _ := by simpa only [two_mul] using add_le_add hμ hν
 
-/-- Any measurable projected risk bounded by a common scalar rate times its
-projected scale integrates to the same rate, with constant independent of d. -/
 theorem projection_risk_average {d : ℕ} (p : ℝ) (μ ν : ProbabilityMeasure (Point d))
     {b : ℝ} (hμ : criticalMoment p μ ≤ ENNReal.ofReal b) (hν : criticalMoment p ν ≤ ENNReal.ofReal b)
     (rateBound : ℝ≥0∞) (risk : Direction d → ℝ≥0∞)
@@ -6695,8 +6411,6 @@ theorem poisson_overflow (k : ℝ≥0) (N : ℕ) :
   rw [hE, le_div_iff₀ (by positivity)]
   simpa [show (2:ℝ)-1=1 by norm_num, mul_comm,μ] using hmul
 
-/-- For samples at least N long and independent Poisson counts of mean N/2,
-each overflow event has exponentially small probability. -/
 theorem poisson_half_overflow (N n : ℕ) (hN : N ≤ n) :
     (poissonMeasure ((N:ℝ≥0)/2)).real {m : ℕ | n < m} ≤
       Real.exp (-((Real.log 2-1/2)*(N:ℝ))) := by
@@ -6707,8 +6421,6 @@ theorem poisson_half_overflow (N n : ℕ) (hN : N ≤ n) :
       have h := poisson_overflow ((N:ℝ≥0)/2) N
       convert h using 2 <;> push_cast <;> ring
 
-/-- Averaging the auxiliary subsample counts at each observation vector removes
-the randomization without increasing absolute loss. -/
 theorem derandomized_absolute_loss {Ω A : Type*} [MeasurableSpace Ω] [MeasurableSpace A]
     (μ : Measure Ω) (π : Measure A) [IsProbabilityMeasure π] (T : Ω → A → ℝ) (v : ℝ)
     (hT : ∀ᵐ z ∂μ, Integrable (T z) π) :
@@ -6739,8 +6451,6 @@ private lemma absMoment_le_twice_root (ν : Measure ℝ) [IsProbabilityMeasure �
   simpa only [Pi.mul_apply, mul_one, ENNReal.one_rpow, lintegral_const, measure_univ,
     ← ENNReal.rpow_mul, mul_comm p (2:ℝ)] using h
 
-/-- Independent coupling bounds the one-dimensional powered transportation cost
-using only the two critical moments. -/
 theorem transportPower_moment_bound (p : ℝ) (hp : 1 ≤ p) (μ ν : Measure ℝ)
     [IsProbabilityMeasure μ] [IsProbabilityMeasure ν] :
     transportPower p μ ν ≤ (2:ℝ≥0∞)^(p-1) *
@@ -6769,8 +6479,6 @@ theorem transportPower_moment_bound (p : ℝ) (hp : 1 ≤ p) (μ ν : Measure �
       rw [lintegral_const_mul _ mm,lintegral_add_left (f := fun z : ℝ×ℝ => f z.1) (hm.comp measurable_fst),hfst,hsnd]
     _ ≤ _ := mul_le_mul_of_nonneg_left (add_le_add (absMoment_le_twice_root μ p) (absMoment_le_twice_root ν p)) zero_le
 
-/-- On the precise moment class in the original statement, the target is finite
-and bounded uniformly in d. This controls the zero output on Poisson-count overflow. -/
 theorem slicedPower_moment_bound {d : ℕ} (p : ℝ) (hp : 1 ≤ p) (μ ν : ProbabilityMeasure (Point d))
     {b : ℝ} (hμ : criticalMoment p μ ≤ ENNReal.ofReal b) (hν : criticalMoment p ν ≤ ENNReal.ofReal b) :
     slicedPower p μ ν ≤ (2:ℝ≥0∞)^p*ENNReal.ofReal b := by
@@ -6824,8 +6532,6 @@ theorem two_count_overflow (N n m : ℕ) (hn : N ≤ n) (hm : N ≤ m) :
   apply (measure_union_le _ _).trans
   simpa only [Measure.prod_prod,measure_univ,mul_one,one_mul] using add_le_add (h n hn) (h m hm)
 
-/-- Passing from two simulated Poisson counts to an ordinary deterministic
-estimator for fixed sample sizes. The good-event risk may be any uniform cap. -/
 theorem fixed_count_derandomization {Ω : Type*} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasure ρ]
     (n m N : ℕ) (hn : N ≤ n) (hm : N ≤ m) (T : Ω → ℕ×ℕ → ℝ) (v : ℝ) (B : ℝ≥0∞) :
     let μ := poissonMeasure ((N:ℝ≥0)/2)
@@ -6874,9 +6580,6 @@ open OMA.S_arxiv_2610_12740
 open scoped NNReal ENNReal
 open PoissonBlock
 
-/-- De-Poissonization for the original minimax risk. A common measurable
-family of estimators with good-count risk R gives the stated fixed-sample
-bound, including an explicit dimension-free overflow term. -/
 theorem minimax_fixed_count_reduction {d n m : ℕ} {p b : ℝ} (hp : 1≤p)
     (T : Sample d n m → ℕ×ℕ → ℝ) (hT : ∀ c, Measurable (fun z => T z c)) (R : ℝ≥0∞) :
     let N := min n m
@@ -6920,8 +6623,6 @@ namespace CriticalSliced.Sampling
 open MeasureTheory ProbabilityTheory Finset
 open scoped NNReal ENNReal
 
-/-- A binomial thinning of a Poisson sample count has exactly the scaled
-Poisson law, allowing zero intensity and either endpoint probability. -/
 theorem poisson_binomial_thinning (k : ℝ≥0) (p : unitInterval) :
     Measure.sum (fun n : ℕ => (poissonMeasure k {n}) • binomial n p) =
       poissonMeasure (k*(p:ℝ).toNNReal) := by
@@ -7022,8 +6723,6 @@ private theorem iid_pattern {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) 
   have e : Finset.univ.filter (fun i : Fin n => i∉s)=sᶜ := by ext i; simp
   simp [e,Finset.card_compl]
 
-/-- Under the actual product sampling law the count in any measurable event
-has the binomial distribution, with the exact endpoint masses. -/
 theorem iid_successCount_law {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
     (n : ℕ) {U : Set Ω} (hU : MeasurableSet U) :
     (Measure.pi (fun _ : Fin n => μ)).map (fun x => (successIndices U x).card) =
@@ -7058,8 +6757,6 @@ theorem iid_successCount_law {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
   simp only [hc,hu,nsmul_eq_mul,ENNReal.ofReal_mul (Nat.cast_nonneg _),ENNReal.ofReal_mul (pow_nonneg p.property.1 j),
     ENNReal.ofReal_pow p.property.1, ENNReal.ofReal_pow (sub_nonneg.mpr p.property.2),ENNReal.ofReal_natCast,mul_assoc]
 
-/-- Poissonizing the actual i.i.d. experiment gives the law used in the
-pointwise hinge estimates for each threshold. -/
 theorem poissonized_successCount_law {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
     (k : ℝ≥0) {U : Set Ω} (hU : MeasurableSet U) :
     Measure.sum (fun n : ℕ => (poissonMeasure k {n}) •
@@ -7114,8 +6811,6 @@ theorem sampleCount_law {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsP
   simpa only [Measure.map_smul,Measure.map_map (measurable_sampleCount hU) (measurable_sampleMk _),
     Function.comp_def,sampleCount] using poissonized_successCount_law μ k hU
 
-/-- The estimator evaluated at two empirical threshold counts has exactly the
-expectation used in the established scalar bias bound. -/
 theorem empirical_hinge_mean {Ω Λ : Type*} [MeasurableSpace Ω] [MeasurableSpace Λ]
     (μ : Measure Ω) (ν : Measure Λ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
     (k : ℝ≥0) (K η : ℝ) {U : Set Ω} {V : Set Λ} (hU : MeasurableSet U) (hV : MeasurableSet V) :
@@ -7153,8 +6848,6 @@ private lemma measurable_sampleSize : Measurable (fun z : RandomSample ℝ => z.
   intro n
   exact (measurable_const : Measurable (fun _ : Fin n→ℝ => n)) hs
 
-/-- Joint measurability of the strict empirical tail count in both the random
-finite data and the continuous threshold. -/
 theorem measurable_thresholdCount :
     Measurable (fun z : RandomSample ℝ × ℝ => sampleCount (Ioi z.2) z.1) := by
   classical
@@ -7171,8 +6864,6 @@ theorem measurable_thresholdCount :
     simp [successIndices,sampleCount,obsValue,Finset.sum_boole]
   simpa only [eq,Function.comp_def,id_eq] using mf.comp (measurable_id.prodMk (measurable_sampleSize.comp measurable_fst))
 
-/-- Layer cake for the actual empirical count, with a deterministic finite
-tuple of arbitrary size including the empty sample. -/
 theorem empirical_tail_layer (z : RandomSample ℝ) {p : ℝ} (hp : 0<p) :
     (∫⁻ y in Ioi (0:ℝ), ENNReal.ofReal (y^(p-1))*(sampleCount (Ioi y) z : ℝ≥0∞)) =
       (∑ i : Fin z.1, ENNReal.ofReal ((max (z.2 i) 0)^p)) / ENNReal.ofReal p := by
@@ -7231,8 +6922,6 @@ private lemma abs_integral_lintegral {Ω : Type*} [MeasurableSpace Ω] (μ : Mea
     ENNReal.ofReal |∫ x, f x ∂μ| ≤ ∫⁻ x, ENNReal.ofReal |f x| ∂μ := by
   simpa only [← ofReal_norm,Real.norm_eq_abs] using enorm_integral_le_lintegral_enorm (μ := μ) f
 
-/-- A signed triangular integral is bounded by the weighted radial integral
-of any pointwise envelope, with the exact geometric constant. -/
 theorem signed_triangle_bound {p : ℝ} (hp : 1<p) (f : ℝ → ℝ → ℝ) (E : ℝ → ℝ≥0∞)
     (h : ∀ (y : ℝ), 0<y → ∀ x∈Ioc (-y) y, ENNReal.ofReal |f x y| ≤ E y) :
     ENNReal.ofReal |∫ y in Ioi (0:ℝ), ∫ x in Ioc (-y) y, (y-x)^(p-2)*f x y| ≤
@@ -7264,8 +6953,6 @@ lemma halfEstimator_eq_setIntegral (p k K η : ℝ) (z : RandomSample ℝ×Rando
   filter_upwards with x
   by_cases hx : x∈Ioc (-y) y <;> simp [hx]
 
-/-- The absolute value of the actual signed transport estimate on every
-finite sample is dominated by the sum of pth powers of outer observations. -/
 theorem halfEstimator_envelope {p k K η : ℝ} (hp : 1<p) (hk : 0<k) (hK : 0<K) (hη : 0<η)
     (z : RandomSample ℝ × RandomSample ℝ) :
     let D := (4*(1+(2+Real.exp (η*K/2))/Real.pi)/k)*(1+K)
@@ -7328,9 +7015,6 @@ lemma thresholdBias_eq (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbab
     rw [← mul_sub,mul_div_cancel_left₀ _ (show (k:ℝ)≠0 from (show (0:ℝ)<k from hk).ne')]
   rw [he]
 
-/-- Integrated absolute local bias on the entire upper transport triangle,
-now expressed directly under the Poisson-sized i.i.d. sampling experiment
-and using strict empirical tails from the same sample at all thresholds. -/
 theorem empirical_triangular_bias (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
     {p J K η : ℝ} (k : ℝ≥0) (hp : 1<p) (hJ : 0<J) (hk : (1:ℝ)≤k)
     (hK : 1≤K) (hη : 0<η) (hη1 : η≤1)
@@ -7384,8 +7068,6 @@ lemma measurable_sampleSum {Ω : Type*} [MeasurableSpace Ω] {g : Ω→ℝ} (hg 
   exact (show Measurable (fun x : Fin n→Ω => ∑ i, g (x i)) from
     Finset.measurable_sum _ (fun i _ => hg.comp (measurable_pi_apply i))) hs
 
-/-- A Poisson sum of square-integrable marks has finite second moment.
-The bound here only uses the empirical Cauchy-Schwarz inequality. -/
 theorem poissonSample_sum_square {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
     (k : ℝ≥0) (g : Ω→ℝ) (hg : Measurable g) :
     (∫⁻ z, ENNReal.ofReal ((sampleSum g z)^2) ∂poissonSample k μ) ≤
@@ -7427,8 +7109,6 @@ namespace CriticalSliced.Sampling
 open MeasureTheory ProbabilityTheory Set Finset
 open scoped NNReal ENNReal
 
-/-- Square integrability of the implemented signed transport estimator
-on the critical moment class. No moment assumption on the inner law is needed. -/
 theorem halfEstimator_memLp_two (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
     {p K η : ℝ} (k : ℝ≥0) (hp : 1<p) (hk : 0<k) (hK : 0<K) (hη : 0<η)
     (hm : (∫⁻ x, (ENNReal.ofReal |x|)^(2*p) ∂ν) < ⊤) :
@@ -7516,9 +7196,6 @@ lemma measurable_deletionSum {Ω : Type*} [MeasurableSpace Ω] {F : Ω×RandomSa
   | zero => exact (measurable_const : Measurable (fun _ : Fin 0 → Ω => (0:ℝ≥0∞))) hs
   | succ n => exact (Finset.measurable_sum _ (fun i _ => measurable_deletionTerm (n:=n) hF i)) hs
 
-/-- Deleting one marked observation and summing over every possible deletion
-is exactly equivalent in expectation to adding one independent mark. This is
-the Mecke identity for the Poisson-sized ordered i.i.d. sample. -/
 theorem poisson_sample_mecke {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
     (k : ℝ≥0) (F : Ω×RandomSample Ω→ℝ≥0∞) (hF : Measurable F) :
     (∫⁻ z, deletionSum F z ∂poissonSample k μ) =
@@ -7558,8 +7235,6 @@ theorem poissonSample_sum_lintegral {Ω : Type*} [MeasurableSpace Ω] (μ : Meas
     cases n <;> simp [deletionSum]
   simpa only [eq,lintegral_const,measure_univ,mul_one] using h
 
-/-- The triangular weight on the product of the positive radial half-line and the real line.
-Coordinates are ordered (outer threshold, inner threshold). -/
 noncomputable def triangleKernel (p : ℝ) (q : ℝ×ℝ) : ℝ :=
   if q.2∈Ioc (-q.1) q.1 then (q.1-q.2)^(p-2) else 0
 
@@ -7627,7 +7302,6 @@ private lemma positivePart_count_dom (A B : ℕ) {k K η : ℝ} (hk : 0<k) (hK :
     nlinarith only [mul_nonneg (show 0≤(B:ℝ)-1 by linarith) hK.le]
   · positivity
 
-/-- Absolute-integral envelope before cancellation. This gives pathwise Fubini for arbitrary finite data. -/
 theorem halfKernel_norm_bound {p k K η : ℝ} (hp : 1<p) (hk : 0<k) (hK : 0<K) (hη : 0<η)
     (z : RandomSample ℝ × RandomSample ℝ) :
     let D := (4*(1+(2+Real.exp (η*K/2))/Real.pi)/k)*(1+K)
@@ -7690,8 +7364,6 @@ private lemma finite_pos_moment (ν : Measure ℝ) [IsProbabilityMeasure ν] {p 
   rw [lintegral_add_left measurable_const,lintegral_const,measure_univ,mul_one]
   exact ENNReal.add_lt_top.mpr ⟨by norm_num,cr⟩
 
-/-- The transport integrand is absolutely integrable on the joint space of
-both Poisson clouds and both thresholds. -/
 theorem joint_halfKernel_integrable (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
     {p K η : ℝ} (k : ℝ≥0) (hp : 1<p) (hk : 0<k) (hK : 0<K) (hη : 0<η)
     (hm : (∫⁻ t, (ENNReal.ofReal |t|)^(2*p) ∂ν)<⊤) :
@@ -7728,8 +7400,6 @@ theorem joint_halfKernel_integrable (μ ν : Measure ℝ) [IsProbabilityMeasure 
   rw [poissonSample_sum_lintegral ν k g mg]
   exact ENNReal.mul_lt_top (by finiteness) (finite_pos_moment ν (by linarith) hm)
 
-/-- Fubini identifies the expectation of the single measurable estimator
-with the integral of its thresholdwise Poisson means. -/
 theorem halfEstimator_mean (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
     {p K η : ℝ} (k : ℝ≥0) (hp : 1<p) (hk : 0<k) (hK : 0<K) (hη : 0<η)
     (hm : (∫⁻ t, (ENNReal.ofReal |t|)^(2*p) ∂ν)<⊤) :
@@ -7797,8 +7467,6 @@ private lemma integrable_population_hinge (μ ν : Measure ℝ) [IsProbabilityMe
   exact ENNReal.mul_lt_top ENNReal.ofReal_lt_top (ENNReal.mul_lt_top (finite_pos_moment ν (by linarith) hm)
     (ENNReal.inv_lt_top.mpr (ENNReal.ofReal_pos.mpr (by linarith))))
 
-/-- Critical-moment bias of the mean of the implemented transport estimator.
-This is an absolute error between real Bochner integrals, under the joint sample law. -/
 theorem halfEstimator_bias (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
     {p J K η : ℝ} (k : ℝ≥0) (hp : 1<p) (hJ : 0<J) (hk : (1:ℝ)≤k)
     (hK : 1≤K) (hη : 0<η) (hη1 : η≤1)
@@ -7895,8 +7563,6 @@ theorem triangle_height_measure {p : ℝ} (hp : 1<p) (h : ℝ) :
 private noncomputable def localHinge (k K η : ℝ) (z : RandomSample ℝ×RandomSample ℝ) (q : ℝ×ℝ) : ℝ :=
   PoissonBlock.positivePartEstimate k K η (sampleCount (Ioi q.2) z.1) (sampleCount (Ioi q.1) z.2)
 
-/-- Any mark change whose thresholdwise support is below h has an integrated
-effect at most the local increment bound times the exact triangular area. -/
 theorem halfEstimator_diff_height {p k K η h C : ℝ} (hp : 1<p) (hk : 0<k) (hK : 0<K) (hη : 0<η)
     (z w : RandomSample ℝ×RandomSample ℝ)
     (bd : ∀ q : ℝ×ℝ, |localHinge k K η z q-localHinge k K η w q|≤C)
@@ -7916,8 +7582,6 @@ theorem halfEstimator_diff_height {p k K η h C : ℝ} (hp : 1<p) (hk : 0<k) (hK
     exact mul_le_mul_of_nonneg_left (ENNReal.ofReal_le_ofReal (bd q)) zero_le
   · simp only [if_neg hy,supp q (le_of_not_gt hy),sub_self,abs_zero,ENNReal.ofReal_zero,mul_zero,le_refl]
 
-/-- For an outer observation of value a, the complete integrated add-one cost
-is bounded pathwise by a constant times its positive pth power. -/
 theorem outer_mark_diff {p k K η : ℝ} (hp : 1<p) (hk : 0<k) (hK : 1≤K) (hη : 0<η)
     (a : ℝ) (z w : RandomSample ℝ) :
     ENNReal.ofReal |halfEstimator p k K η (z,prependMark a w)-halfEstimator p k K η (z,w)| ≤
@@ -7935,9 +7599,6 @@ theorem outer_mark_diff {p k K η : ℝ} (hp : 1<p) (hk : 0<k) (hK : 1≤K) (hη
   · intro q hq
     simp only [localHinge,sampleCount_prepend,Set.mem_Ioi,if_neg (not_lt_of_ge hq)]
 
-/-- An inner mark with at least r remaining inner points above each threshold
-it affects is restricted to the outer rank-r cutoff. At ties the inequality
-uses the actual strict threshold comparison. -/
 theorem inner_mark_diff {n : ℕ} {p k K η : ℝ} (hp : 1<p) (hk : 0<k) (hK : 1≤K) (hη : 0<η)
     (z : RandomSample ℝ) (Y : Fin n→ℝ) (hY : Antitone Y) (a : ℝ) (r H : ℕ)
     (hr : ∀ x<a, r ≤ sampleCount (Ioi x) z) (hH : 6*(K+2)≤(H:ℝ)) :
@@ -8003,8 +7664,6 @@ theorem product_mean_square_le (μ : Measure α) (ν : Measure β)
   apply integral_mono_ae (product_mean_memLp μ ν mF hF).integrable_sq hF.integrable_sq.integral_prod_left
   filter_upwards [sections_memLp_two μ ν mF hF] with x hx using sq_expectation_le ν hx
 
-/-- The exact total-variance identity for independent outer and inner sampling.
-All second moments and conditional means are taken under the displayed product measures. -/
 theorem product_variance_decomposition (μ : Measure α) (ν : Measure β)
     [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
     {F : α×β→ℝ} (mF : Measurable F) (hF : MemLp F 2 (μ.prod ν)) :
@@ -8023,8 +7682,6 @@ theorem product_variance_decomposition (μ : Measure α) (ν : Measure β)
   rw [mean,sq]
   ring
 
-/-- In the total-variance step, any square-integrable function of all the
-undeleted coordinates can serve as the anchor. -/
 theorem product_variance_anchor (μ : Measure α) (ν : Measure β)
     [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
     {F : α×β→ℝ} (mF : Measurable F) (hF : MemLp F 2 (μ.prod ν))
@@ -8083,8 +7740,6 @@ private lemma sq_shift_integral {Λ : Type*} [MeasurableSpace Λ] (μ : Measure 
     ← hf.ofReal_variance_eq,← ENNReal.ofReal_add (variance_nonneg _ _) (sq_nonneg _)]
   exact congrArg ENNReal.ofReal (by linarith : (∫ x, (f x-c)^2 ∂μ) = _)
 
-/-- Exact variance decomposition for a statistic of a Poisson-sized sample.
-The variation among its conditional means carries the separate scalar Poisson law. -/
 theorem poissonSample_variance_decomposition (μ : Measure Ω) [IsProbabilityMeasure μ] (k : ℝ≥0)
     {F : RandomSample Ω→ℝ} (mF : Measurable F) (hF : MemLp F 2 (poissonSample k μ))
     (fib : ∀ n : ℕ, MemLp (fun x : Fin n→Ω => F ⟨n,x⟩) 2 (Measure.pi (fun _ => μ))) :
@@ -8235,8 +7890,6 @@ private lemma resampling_energy_contraction (μ : Measure Ω) [IsProbabilityMeas
   have mm : Measurable (fun z => (A z-B z)^2) := (mA.sub mB).pow_const _
   exact (integral_map hφ.measurable.aemeasurable mm.aestronglyMeasurable).symm.trans (by rw [hφ.map_eq])
 
-/-- Efron–Stein's deletion inequality for symmetric ordered i.i.d. data.
-The anchor may be any square-integrable statistic of the remaining coordinates. -/
 theorem iid_symmetric_efron_stein (μ : Measure Ω) [IsProbabilityMeasure μ] (n : ℕ)
     (f : (Fin (n+1)→Ω)→ℝ) (g : (Fin n→Ω)→ℝ) (mf : Measurable f) (mg : Measurable g)
     (sf : tupleSymmetric f) (hf : MemLp f 2 (iid μ (n+1))) (hg : MemLp g 2 (iid μ n)) :
@@ -8444,8 +8097,6 @@ private lemma all_deletions_integral (μ : Measure Ω) [IsProbabilityMeasure μ]
   simp_rw [single]
   simp
 
-/-- Marked Poisson Poincaré in its deletion form. This can be combined
-with pathwise bounds summed over actual sample ranks, including ties. -/
 theorem marked_poisson_deletion (μ : Measure Ω) [IsProbabilityMeasure μ] (k : ℝ≥0) (hk : 0<k)
     (F : RandomSample Ω→ℝ) (mf : Measurable F) (hf : MemLp F 2 (poissonSample k μ))
     (sF : ∀ n, tupleSymmetric (fun x : Fin n→Ω => F ⟨n,x⟩)) :
@@ -8512,8 +8163,6 @@ private lemma del_rank_lower {n : ℕ} (x : Fin (n+1)→ℝ) (i : Fin (n+1)) (t 
   rw [count_perm,← restore_count x i t,sampleCount_prepend,if_pos (show x i∈Ioi t from ht)] at gt
   exact Nat.lt_succ_iff.mp gt
 
-/-- Common deterministic coefficient of the mark's positive pth power
-in the integrated bounded-difference calculation. -/
 noncomputable def markScale (p k K η : ℝ) : ℝ≥0∞ :=
   ENNReal.ofReal (markIncrementConstant k K η)*ENNReal.ofReal (2^(p-1)/(p-1)) / ENNReal.ofReal p
 
@@ -8547,9 +8196,6 @@ theorem outer_deletion_bound {p k K η : ℝ} (hp : 1<p) (hk : 0<k) (hK : 1≤K)
     rw [eq] at h
     exact square_mark_bound h
 
-/-- Sum of all inner deletion costs. Reordering the observed tuple gives a deterministic
-rank to every index, including tied observations, so only H+6 copies of the outer
-critical moment are required. -/
 theorem inner_deletion_bound {p k K η : ℝ} (hp : 1<p) (hk : 0<k) (hK : 1≤K) (hη : 0<η)
     (H : ℕ) (hH : 6*(K+2)≤(H:ℝ)) (z w : RandomSample ℝ) :
     deletionEnergy (fun x => halfEstimator p k K η (x,w)) z ≤
@@ -8605,8 +8251,6 @@ private lemma variance_section_integrable (μ : Measure α) (ν : Measure β)
   apply (hF.integrable_sq.integral_prod_left.sub (product_mean_memLp μ ν mF hF).integrable_sq).congr
   filter_upwards [sections_memLp_two μ ν mF hF] with x hx using (variance_eq_sub hx).symm
 
-/-- Variance tensorization for two independent complete samples. No independence between
-thresholds evaluated on the same sample is required. -/
 theorem product_evariance_tensorization (μ : Measure α) (ν : Measure β)
     [IsProbabilityMeasure μ] [IsProbabilityMeasure ν] {F : α×β→ℝ} (mF : Measurable F) (hF : MemLp F 2 (μ.prod ν)) :
     evariance F (μ.prod ν) ≤
@@ -8764,8 +8408,6 @@ theorem absolute_risk_of_bias_variance {Ω : Type*} [MeasurableSpace Ω]
       rw [lintegral_add_right _ measurable_const,lintegral_const,measure_univ,mul_one]
     _ ≤ _ := add_le_add he le_rfl
 
-/-- A fixed bandwidth parameter yields a uniform explicit add-one constant.
-The estimate holds over the full large-sample regime used in the minimax theorem. -/
 theorem markIncrement_large {k K : ℝ} (hk : 0<k) (hK : 128≤K) :
     markIncrementConstant k K (1/64) ≤ 100*K*Real.exp (K/128)/k := by
   let E := Real.exp (K/128)
@@ -8809,8 +8451,6 @@ theorem markIncrement_large {k K : ℝ} (hk : 0<k) (hK : 128≤K) :
   have e2 : 2*E≤K*E := by nlinarith only [mul_nonneg (show 0≤K-2 by linarith) e0]
   nlinarith only [pn,nk,uk,Ule,e2,ke]
 
-/-- The extra square root of the number of exceptional ranks is absorbed
-by the logarithm when K is the double logarithm of the Poisson mean. -/
 theorem bandwidth_variance_remainder {k K : ℝ} (hk : 0<Real.log k)
     (hK : K=Real.log (Real.log k)) (hlarge : 128≤K) :
     K^2*Real.exp (K/128) ≤ Real.sqrt (Real.log k) := by
@@ -9038,8 +8678,6 @@ private lemma diagonalPopulation_integrable (μ ν : Measure ℝ) [IsProbability
   rw [h]
   exact finite_pos_moment ν (by norm_num : (0:ℝ)≤1) hm
 
-/-- Bias at the endpoint p = 1 under the actual Poisson data, using the same
-sample at every threshold and including atomic distributions. -/
 theorem diagonalEstimator_bias (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
     {J K η : ℝ} (k : ℝ≥0) (hJ : 0<J) (hk : (1:ℝ)≤k) (hK : 1≤K) (hη : 0<η) (hη1 : η≤1)
     (hm : (∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂ν)≤ENNReal.ofReal (J^2)) :
@@ -9217,8 +8855,6 @@ private lemma sample_moment_two (μ : Measure ℝ) [IsProbabilityMeasure μ] (k 
   apply mul_le_mul_of_nonneg_left _ zero_le
   simpa only [mul_one] using pos_moment_le μ (by norm_num : (0:ℝ)≤1)
 
-/-- Full unconditional variance bound at the Wasserstein-1 endpoint for the signed
-positive-half-line estimator, under two independent finite-second-moment laws. -/
 theorem diagonalEstimator_variance (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
     {K η : ℝ} (k : ℝ≥0) (hk : 0<k) (hK : 1≤K) (hη : 0<η)
     (hm : (∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂ν)<⊤) :
@@ -9368,7 +9004,6 @@ theorem prefix_preserving (μ : Measure Ω) [IsProbabilityMeasure μ] {u n : ℕ
       simpa only [Fin.succAbove_last] using d
     exact ih.comp drop
 
-/-- Extract a finite prefix on the good-count event. The empty sample is used outside that event. -/
 def prefixSample {n : ℕ} (u : ℕ) (x : Fin n→Ω) : RandomSample Ω :=
   if h : u≤n then ⟨u,fun i => x (Fin.castLE h i)⟩ else ⟨0,Fin.elim0⟩
 
@@ -9449,8 +9084,6 @@ lemma tail_eq_one_sub_cdf (μ : Measure ℝ) [IsProbabilityMeasure μ] (t : ℝ)
     μ.real (Ioi t)=1-μ.real (Iic t) := by
   simpa only [compl_Iic] using probReal_compl_eq_one_sub (μ:=μ) (measurableSet_Iic (a:=t))
 
-/-- At Lebesgue-almost every threshold the reflected strict upper tail equals the
-original closed lower tail at its negative, even when the population has atoms. -/
 lemma reflected_tail_ae (μ : Measure ℝ) :
     (fun y : ℝ => (reflected μ).real (Ioi y)) =ᵐ[volume] fun y => μ.real (Iic (-y)) := by
   have eq := meas_le_ae_eq_meas_lt μ (volume : Measure ℝ) (fun t : ℝ => -t)
@@ -9486,8 +9119,6 @@ private lemma population_one_positive (μ ν : Measure ℝ) [IsProbabilityMeasur
       ∫⁻ y in Ioi (0:ℝ), ENNReal.ofReal (max (ν.real (Ioi y)-μ.real (Ioi y)) 0) := by
   exact ofReal_integral_eq_lintegral_ofReal (diagonalPopulation_integrable μ ν hm) (ae_of_all _ (fun y => le_max_right _ _))
 
-/-- Exact reconstruction of the original one-dimensional Wasserstein-1 functional
-as the sum of the four population half-line terms, including all atomic laws. -/
 theorem transport_one_diag (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
     (hμ : (∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂μ)<⊤)
     (hν : (∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂ν)<⊤) :
@@ -9680,8 +9311,6 @@ private lemma mirror_preserving (μ : Measure ℝ) [IsProbabilityMeasure μ] (k 
     MeasurePreserving mirror (poissonSample k μ) (poissonSample k (reflected μ)) :=
   ⟨measurable_mapMarks measurable_neg,map_poissonSample μ k measurable_neg⟩
 
-/-- Universal one-dimensional estimator of the original powered optimal transport cost
-using the two actual clouds. The four signed components share their observations. -/
 noncomputable def lineEstimator (p k K : ℝ) (z : RandomSample ℝ×RandomSample ℝ) : ℝ :=
   let S := linePartEst p k K
   lineFactor p*((S z+S z.swap)+(S (mirror z.1,mirror z.2)+S (mirror z.2,mirror z.1)))
@@ -9854,8 +9483,6 @@ private lemma measurable_projectedCDF {d : ℕ} (μ : ProbabilityMeasure (Point 
     exact congrArg ENNReal.toReal (Measure.map_apply (continuous_const.inner continuous_id).measurable measurableSet_Iic)
   simpa only [eq] using h
 
-/-- The directional optimal transport cost is jointly assembled from measurable projected
-distribution functions. This holds even for directions with infinite moments. -/
 theorem measurable_directional_transport {d : ℕ} (μ ν : ProbabilityMeasure (Point d)) {p : ℝ} (hp : 1≤p) :
     Measurable (fun θ => transportPower p (projectedLaw μ θ) (projectedLaw ν θ)) := by
   rcases eq_or_lt_of_le hp with h|h
@@ -9901,3 +9528,265 @@ theorem measurable_sphereEstimator {d : ℕ} (p k K : ℝ) [SFinite (directionLa
   (((measurable_lineEstimator p k K).comp measurable_projectedPair).comp measurable_swap).stronglyMeasurable.integral_prod_right'.measurable
 
 end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory Set
+open OMA.S_arxiv_2610_12740
+open scoped NNReal ENNReal
+
+private theorem err_of_integrals {Θ : Type*} [MeasurableSpace Θ] (σ : Measure Θ)
+    (E T : Θ→ℝ) (mE : Measurable E) (hT : Integrable T σ) :
+    ENNReal.ofReal |(∫ θ, E θ ∂σ)-(∫ θ, T θ ∂σ)| ≤ ∫⁻ θ, ENNReal.ofReal |E θ-T θ| ∂σ := by
+  by_cases hE : Integrable E σ
+  · rw [← integral_sub hE hT]
+    simpa only [Real.enorm_eq_ofReal_abs] using enorm_integral_le_lintegral_enorm (μ:=σ) (fun θ => E θ-T θ)
+  · have eq : (∫⁻ θ, ENNReal.ofReal |E θ-T θ| ∂σ)=⊤ := by
+      by_contra h
+      have i : Integrable (fun θ => E θ-T θ) σ := ⟨mE.aestronglyMeasurable.sub hT.aestronglyMeasurable,
+        hasFiniteIntegral_iff_enorm.mpr (by simpa only [Real.enorm_eq_ofReal_abs] using lt_top_iff_ne_top.mpr h)⟩
+      apply hE
+      simpa only [Pi.add_def,sub_add_cancel] using i.add hT
+    rw [eq]
+    exact le_top
+
+private theorem risk_of_direction_average {Θ Ω : Type*} [MeasurableSpace Θ] [MeasurableSpace Ω]
+    (σ : Measure Θ) (P : Measure Ω) [SFinite σ] [SFinite P]
+    (E : Θ→Ω→ℝ) (T : Θ→ℝ) (mE : Measurable (Function.uncurry E)) (mT : Measurable T) (iT : Integrable T σ) :
+    (∫⁻ z, ENNReal.ofReal |(∫ θ, E θ z ∂σ)-(∫ θ, T θ ∂σ)| ∂P) ≤
+      ∫⁻ θ, ∫⁻ z, ENNReal.ofReal |E θ z-T θ| ∂P ∂σ := by
+  let L (θ : Θ) (z : Ω) := ENNReal.ofReal |E θ z-T θ|
+  have ml : Measurable (Function.uncurry L) := ENNReal.measurable_ofReal.comp ((mE.sub (mT.comp measurable_fst)).abs)
+  have per (z : Ω) : ENNReal.ofReal |(∫ θ, E θ z ∂σ)-(∫ θ, T θ ∂σ)| ≤ ∫⁻ θ, L θ z ∂σ :=
+    err_of_integrals σ _ T (Measurable.of_uncurry_right (f:=E) (y:=z) mE) iT
+  exact (lintegral_mono per).trans_eq (lintegral_lintegral_swap (μ:=σ) (ν:=P) (f:=L) ml.aemeasurable).symm
+
+theorem direction_probability {d : ℕ} (hd : 0<d) : IsProbabilityMeasure (directionLaw d) := by
+  let v : Direction d := ⟨EuclideanSpace.single (⟨0,hd⟩ : Fin d) (1:ℝ),by simp⟩
+  let σ := (volume : Measure (Point d)).toSphere
+  have full : σ univ ≠ 0 := isOpen_univ.measure_ne_zero σ ⟨v,mem_univ _⟩
+  constructor
+  change ((σ univ)⁻¹ • σ) univ=1
+  simp [Measure.smul_apply,ENNReal.inv_mul_cancel full (measure_ne_top _ _)]
+
+private lemma scalarMoment_projected {d : ℕ} (μ : ProbabilityMeasure (Point d)) (θ : Direction d) (p : ℝ) :
+    scalarMoment p (projectedLaw μ θ) = directionMoment p μ θ := by
+  unfold scalarMoment directionMoment projectedLaw
+  exact lintegral_map (f:=fun t : ℝ => (ENNReal.ofReal |t|)^(2*p)) (by fun_prop)
+    (show Measurable (project θ) from (continuous_const.inner continuous_id).measurable)
+
+private noncomputable def transportConstant (p : ℝ) := 4*lineFactor p*linePartConstant p
+
+private lemma transportConstant_nonneg {p : ℝ} (hp : 1≤p) : 0 ≤ transportConstant p :=
+  mul_nonneg (mul_nonneg (by norm_num) (lineFactor_nonneg hp)) (partConstant_pos hp).le
+
+set_option maxHeartbeats 1400000 in
+/-- Uniform Poissonized risk of the actual common estimator after averaging all
+directions. The comparison depends on p alone and the exact original moment budget. -/
+theorem sphereEstimator_critical_risk {d : ℕ} (hd : 0<d) (μ ν : ProbabilityMeasure (Point d))
+    {p b K : ℝ} (k : ℝ≥0) (hp : 1≤p) (hb : 0<b) (hk : (1:ℝ)≤k) (hlog : 1≤Real.log k)
+    (hK : K=Real.log (Real.log k)) (hlarge : 128≤K)
+    (hμ : criticalMoment p μ ≤ ENNReal.ofReal b) (hν : criticalMoment p ν ≤ ENNReal.ofReal b) :
+    (∫⁻ z, ENNReal.ofReal |sphereEstimator p k K z-(slicedPower p μ ν).toReal|
+       ∂(poissonSample k (μ : Measure (Point d))).prod (poissonSample k (ν : Measure (Point d)))) ≤
+      ENNReal.ofReal (3*transportConstant p*b*Real.sqrt (Real.log k/((k:ℝ)*K))) := by
+  letI := direction_probability hd
+  let σ := directionLaw d
+  let P := (poissonSample k (μ : Measure (Point d))).prod (poissonSample k (ν : Measure (Point d)))
+  let R := Real.sqrt (Real.log k/((k:ℝ)*K))
+  let A := transportConstant p*R
+  have A0 : 0≤A := mul_nonneg (transportConstant_nonneg hp) (Real.sqrt_nonneg _)
+  let t (θ : Direction d) := transportPower p (projectedLaw μ θ) (projectedLaw ν θ)
+  have mt : Measurable t := measurable_directional_transport μ ν hp
+  have tf : (∫⁻ θ, t θ ∂σ) ≠ ⊤ :=
+    ne_top_of_le_ne_top (ENNReal.mul_ne_top (ENNReal.rpow_ne_top_of_nonneg (by linarith) (by norm_num)) ENNReal.ofReal_ne_top)
+      (slicedPower_moment_bound p hp μ ν hμ hν)
+  have it : Integrable (fun θ => (t θ).toReal) σ := integrable_toReal_of_lintegral_ne_top mt.aemeasurable tf
+  have tEq : (∫ θ, (t θ).toReal ∂σ)=(slicedPower p μ ν).toReal := integral_toReal mt.aemeasurable (ae_lt_top mt tf)
+  let S (θ : Direction d) := (directionMoment p μ θ + directionMoment p ν θ)^(1/2:ℝ)
+  have ms : Measurable S := ((measurable_directionMoment p μ).add (measurable_directionMoment p ν)).pow_const _
+  have ss : (∫⁻ θ, S θ ∂σ) ≤ 2*ENNReal.ofReal b := projection_scale_average p μ ν hμ hν
+  have sf := ae_lt_top ms (ne_top_of_le_ne_top (ENNReal.mul_ne_top (by norm_num) ENNReal.ofReal_ne_top) ss)
+  let E (θ : Direction d) (z : RandomSample (Point d)×RandomSample (Point d)) := lineEstimator p k K (projectedPair θ z)
+  let L (θ : Direction d) (z : RandomSample (Point d)×RandomSample (Point d)) := ENNReal.ofReal |E θ z-(t θ).toReal|
+  have mE : Measurable (fun w : Direction d × (RandomSample (Point d)×RandomSample (Point d)) => E w.1 w.2) :=
+    (measurable_lineEstimator _ _ _).comp measurable_projectedPair
+  have per : ∀ᵐ θ ∂σ, (∫⁻ z, L θ z ∂P) ≤ ENNReal.ofReal A*(S θ+ENNReal.ofReal b) := by
+    filter_upwards [sf] with θ hθ
+    let J := (S θ).toReal+b
+    have j0 : 0<J := add_pos_of_nonneg_of_pos ENNReal.toReal_nonneg hb
+    have mJ : scalarMoment p (projectedLaw ν θ)+scalarMoment p (projectedLaw μ θ) ≤ ENNReal.ofReal (J^2) := by
+      rw [scalarMoment_projected,scalarMoment_projected,add_comm]
+      have sq : (S θ)^2=directionMoment p μ θ+directionMoment p ν θ := by
+        dsimp only [S]
+        rw [← ENNReal.rpow_mul_natCast]
+        norm_num
+      rw [← sq,← ENNReal.ofReal_toReal hθ.ne,← ENNReal.ofReal_pow ENNReal.toReal_nonneg]
+      exact ENNReal.ofReal_le_ofReal (pow_le_pow_left₀ ENNReal.toReal_nonneg (le_add_of_nonneg_right hb.le) 2)
+    have ml : Measurable (fun q => ENNReal.ofReal |lineEstimator p k K q-(t θ).toReal|) :=
+      ENNReal.measurable_ofReal.comp (((measurable_lineEstimator _ _ _).sub_const _).abs)
+    have rr := lineEstimator_critical_risk (projectedLaw μ θ) (projectedLaw ν θ) k hp j0 hk hlog hK hlarge mJ
+    have pf := (projectedPair_preserving μ ν θ k).lintegral_comp ml
+    apply pf.le.trans (rr.trans_eq ?_)
+    change ENNReal.ofReal (transportConstant p*J*R)=_
+    rw [show transportConstant p*J*R=A*J by dsimp [A]; ring,ENNReal.ofReal_mul A0,
+      ENNReal.ofReal_add ENNReal.toReal_nonneg hb.le,ENNReal.ofReal_toReal hθ.ne]
+  have avg := risk_of_direction_average σ P E (fun θ => (t θ).toReal) mE mt.ennreal_toReal it
+  rw [tEq] at avg
+  apply avg.trans
+  apply (lintegral_mono_ae per).trans
+  rw [lintegral_const_mul' (ENNReal.ofReal A) (fun θ => S θ+ENNReal.ofReal b) ENNReal.ofReal_ne_top,
+    lintegral_add_left (f:=S) (g:=fun _ => ENNReal.ofReal b) ms,lintegral_const]
+  have un : σ univ=1 := measure_univ
+  rw [un,mul_one]
+  apply (mul_le_mul_of_nonneg_left (add_le_add ss (le_rfl : ENNReal.ofReal b ≤ ENNReal.ofReal b)) zero_le).trans_eq
+  have twice : 2*ENNReal.ofReal b = ENNReal.ofReal (b+b) := by rw [two_mul,ENNReal.ofReal_add hb.le hb.le]
+  rw [twice,← ENNReal.ofReal_add (add_nonneg hb.le hb.le) hb.le,← ENNReal.ofReal_mul A0]
+  congr 1
+  dsimp only [A,R]
+  ring
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory Set
+open OMA.S_arxiv_2610_12740
+open scoped NNReal ENNReal
+
+private theorem half_sample_scales (N : ℕ) (hN : 2*Real.exp (Real.exp 130) ≤ (N:ℝ)) :
+    let k := (N:ℝ)/2
+    let K := Real.log (Real.log k)
+    1≤k ∧ 1≤Real.log k ∧ 128≤K ∧
+    Real.sqrt (Real.log k/(k*K)) ≤ 2*rate N ∧
+    Real.exp (-((Real.log 2-1/2)*(N:ℝ))) ≤ (1/(Real.log 2-1/2))*rate N := by
+  intro k K
+  have el : 1≤Real.exp (130:ℝ) := Real.one_le_exp (by norm_num)
+  have lE : Real.exp (Real.exp 130)≤k := by dsimp only [k]; linarith
+  have k1 : 1≤k := (Real.one_le_exp (Real.exp_pos _).le).trans lE
+  have k0 : 0<k := by linarith
+  have lk : Real.exp 130 ≤ Real.log k := by simpa only [Real.log_exp] using Real.log_le_log (Real.exp_pos _) lE
+  have L1 : 1≤Real.log k := el.trans lk
+  have L0 : 0<Real.log k := by linarith
+  have K130 : 130≤K := by simpa only [Real.log_exp] using Real.log_le_log (Real.exp_pos _) lk
+  have K0 : 0<K := by linarith
+  have nEq : (N:ℝ)=2*k := by dsimp only [k]; ring
+  have n0 : 0<(N:ℝ) := by rw [nEq]; positivity
+  have n1 : 1≤(N:ℝ) := by rw [nEq]; linarith
+  have logTwo0 : 0<Real.log 2 := Real.log_pos (by norm_num)
+  have logTwo1 : Real.log 2 ≤ 1 := by linarith [Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ)<2)]
+  have nLog : Real.log (N:ℝ) = Real.log 2+Real.log k := by rw [nEq,Real.log_mul (by norm_num) (ne_of_gt k0)]
+  let L := Real.log (N:ℝ)
+  let B := Real.log L
+  have Lge : Real.log k≤L := by dsimp [L]; rw [nLog]; linarith
+  have Lpos : 0<L := lt_of_lt_of_le L0 Lge
+  have Lupper : L≤2*Real.log k := by dsimp [L]; rw [nLog]; linarith
+  have Bge : K≤B := Real.log_le_log L0 Lge
+  have Bpos : 0<B := lt_of_lt_of_le K0 Bge
+  have Bupper : B≤2*K := by
+    have e := Real.log_le_log Lpos Lupper
+    rw [Real.log_mul (by norm_num) L0.ne'] at e
+    change Real.log L≤2*Real.log (Real.log k)
+    change 130 ≤ Real.log (Real.log k) at K130
+    linarith
+  have rat : Real.log k/(k*K) ≤ 4*(L/((N:ℝ)*B)) := by
+    rw [← mul_div_assoc,div_le_div_iff₀ (mul_pos k0 K0) (mul_pos n0 Bpos),nEq]
+    calc
+      _ ≤ L*(2*k*(2*K)) := mul_le_mul Lge (mul_le_mul_of_nonneg_left Bupper (by positivity)) (by positivity) Lpos.le
+      _ = _ := by ring
+  have sqrtR : Real.sqrt (Real.log k/(k*K))≤2*rate N := by
+    apply (Real.sqrt_le_sqrt rat).trans_eq
+    rw [Real.sqrt_mul (by norm_num : (0:ℝ)≤4)]
+    norm_num [rate,B,L]
+  have Br : B ≤ L := by dsimp only [B]; linarith [Real.log_le_sub_one_of_pos Lpos]
+  have den : ((1:ℝ)/(N:ℝ))^2 ≤ L/((N:ℝ)*B) := by
+    rw [div_pow,one_pow,div_le_div_iff₀ (sq_pos_of_pos n0) (mul_pos n0 Bpos),one_mul]
+    calc
+      _ ≤ (N:ℝ)*L := mul_le_mul_of_nonneg_left Br n0.le
+      _ ≤ L*(N:ℝ)^2 := by
+        have nn : (N:ℝ)≤(N:ℝ)^2 := by nlinarith only [mul_nonneg n0.le (sub_nonneg.mpr n1)]
+        simpa only [mul_comm (N:ℝ) L] using mul_le_mul_of_nonneg_left nn Lpos.le
+  have invn : (1:ℝ)/(N:ℝ) ≤ rate N := (Real.le_sqrt (by positivity) (div_nonneg Lpos.le (mul_pos n0 Bpos).le)).mpr den
+  let c := Real.log 2-1/2
+  have c0 : 0<c := by dsimp [c]; linarith [Real.log_two_gt_d9]
+  have ex : Real.exp (-(c*(N:ℝ))) ≤ 1/(c*N) := by
+    rw [Real.exp_neg,one_div]
+    apply inv_anti₀ (mul_pos c0 n0)
+    linarith [Real.add_one_le_exp (c*(N:ℝ))]
+  refine ⟨k1,L1,by linarith,sqrtR,ex.trans ?_⟩
+  calc
+    1/(c*(N:ℝ)) = (1/c)*(1/(N:ℝ)) := by field_simp
+    _ ≤ _ := mul_le_mul_of_nonneg_left invn (by positivity)
+
+private theorem fixed_estimator_risk {d n m : ℕ} (hd : 0<d) {p b : ℝ} (hp : 1≤p) (hb : 0<b) :
+    let N := min n m
+    let k := (N:ℝ≥0)/2
+    let K := Real.log (Real.log (k:ℝ))
+    (1:ℝ)≤k → 1≤Real.log k → 128≤K →
+    minimaxRisk d n m p b ≤ ENNReal.ofReal (3*transportConstant p*b*Real.sqrt (Real.log k/((k:ℝ)*K)))+
+      (2:ℝ≥0∞)^p*ENNReal.ofReal b*(2*ENNReal.ofReal (Real.exp (-((Real.log 2-1/2)*(N:ℝ))))) := by
+  intro N k K hk hl hK
+  letI := direction_probability hd
+  let T (z : Sample d n m) (c : ℕ×ℕ) := sphereEstimator p k K (prefixSample c.1 z.1,prefixSample c.2 z.2)
+  have mt c : Measurable (fun z => T z c) := (measurable_sphereEstimator p k K).comp
+    ((measurable_prefixSample c.1).prodMap (measurable_prefixSample c.2))
+  apply minimax_fixed_count_reduction hp T mt
+  intro μ ν hμ hν
+  let v := (slicedPower p μ ν).toReal
+  let F (z : RandomSample (Point d)×RandomSample (Point d)) := ENNReal.ofReal |sphereEstimator p k K z-v|
+  have mf : Measurable F := ENNReal.measurable_ofReal.comp (((measurable_sphereEstimator p k K).sub_const v).abs)
+  exact (prefix_good_event_loss (μ : Measure (Point d)) (ν : Measure (Point d)) k n m F mf).trans
+    (sphereEstimator_critical_risk hd μ ν k hp hb hk hl rfl hK hμ hν)
+
+/-- Upper minimax bound for Tran's exact experiment, uniform in dimension, sample sizes and budget. -/
+theorem critical_minimax_upper (p : ℝ) (hp : 1≤p) : ∃ C : ℝ, 0<C ∧ ∃ N₀ : ℕ,
+    ∀ d n m : ℕ, 0<d → 3 ≤ min n m → N₀ ≤ min n m → ∀ b : ℝ, 0<b →
+    minimaxRisk d n m p b ≤ ENNReal.ofReal (C*b*rate (min n m)) := by
+  let δ := Real.log 2-1/2
+  have δ0 : 0<δ := by dsimp [δ]; linarith [Real.log_two_gt_d9]
+  let C := 6*transportConstant p+(2:ℝ)^p*(2/δ)
+  have c0 : 0≤transportConstant p := transportConstant_nonneg hp
+  have C0 : 0<C := add_pos_of_nonneg_of_pos (mul_nonneg (by norm_num) c0) (by positivity)
+  refine ⟨C,C0,⌈2*Real.exp (Real.exp 130)⌉₊,?_⟩
+  intro d n m hd _ hn b hb
+  let N := min n m
+  let k := (N:ℝ≥0)/2
+  let K := Real.log (Real.log (k:ℝ))
+  have r := half_sample_scales N ((Nat.le_ceil _).trans (by exact_mod_cast hn))
+  rcases r with ⟨hk,hl,hK,hr,ht⟩
+  have keq : (k:ℝ)=(N:ℝ)/2 := by simp only [k,NNReal.coe_div,NNReal.coe_ofNat,NNReal.coe_natCast]
+  rw [← keq] at hk hl hK hr
+  have upper := fixed_estimator_risk (n:=n) (m:=m) hd hp hb hk hl hK
+  apply upper.trans
+  let R := Real.sqrt (Real.log k/((k:ℝ)*K))
+  have u : 0≤3*transportConstant p*b*R := mul_nonneg (mul_nonneg (mul_nonneg (by norm_num) c0) hb.le) (Real.sqrt_nonneg _)
+  have w : 0≤(2:ℝ)^p*b*(2*Real.exp (-(δ*(N:ℝ)))) := by positivity
+  change ENNReal.ofReal (3*transportConstant p*b*R)+(2:ℝ≥0∞)^p*ENNReal.ofReal b*(2*ENNReal.ofReal (Real.exp (-(δ*(N:ℝ))))) ≤ _
+  have two : (2:ℝ≥0∞)^p=ENNReal.ofReal ((2:ℝ)^p) := by
+    calc
+      (2:ℝ≥0∞)^p = (ENNReal.ofReal (2:ℝ))^p := by norm_num
+      _ = _ := ENNReal.ofReal_rpow_of_pos (by norm_num)
+  rw [two,← ENNReal.ofReal_mul (by positivity),show (2:ℝ≥0∞)=ENNReal.ofReal (2:ℝ) by norm_num,
+    ← ENNReal.ofReal_mul (by norm_num),← ENNReal.ofReal_mul (by positivity),← ENNReal.ofReal_add u w]
+  apply ENNReal.ofReal_le_ofReal
+  change R≤2*rate N at hr
+  have a := mul_le_mul_of_nonneg_left hr (show 0≤3*transportConstant p*b by positivity)
+  change Real.exp (-(δ*(N:ℝ))) ≤ (1/δ)*rate N at ht
+  have z := mul_le_mul_of_nonneg_left ht (show 0≤((2:ℝ)^p*b)*2 by positivity)
+  change 3*transportConstant p*b*R+(2:ℝ)^p*b*(2*Real.exp (-(δ*(N:ℝ)))) ≤ C*b*rate N
+  calc
+    _ ≤ 3*transportConstant p*b*(2*rate N)+((2:ℝ)^p*b*2)*((1/δ)*rate N) := by
+      rw [← mul_assoc ((2:ℝ)^p*b) 2 (Real.exp (-(δ*(N:ℝ))))]
+      exact add_le_add a z
+    _ = _ := by dsimp only [C]; ring
+
+end CriticalSliced.Sampling
+
+/-- Sharp critical minimax order for powered sliced Wasserstein transport,
+in the exact fixed-sample experiment of Binh Thuan Tran, arXiv:2610.12740. -/
+theorem OMA.solution : type_of% @OMA.S_arxiv_2610_12740.main := by
+  intro p hp
+  obtain ⟨c,hc,N₁,lo⟩ := TranAtomicAxis.critical_minimax_lower p hp
+  obtain ⟨C,hC,N₂,hi⟩ := CriticalSliced.Sampling.critical_minimax_upper p hp
+  refine ⟨c,C,hc,hC,max N₁ N₂,?_⟩
+  intro d n m hd h3 hN b hb
+  exact ⟨lo d n m hd h3 ((le_max_left _ _).trans hN) b hb,
+    hi d n m hd h3 ((le_max_right _ _).trans hN) b hb⟩
