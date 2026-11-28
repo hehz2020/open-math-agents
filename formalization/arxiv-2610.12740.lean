@@ -8731,3 +8731,798 @@ theorem halfEstimator_variance (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [
   exact mul_le_mul_of_nonneg_left hL zero_le
 
 end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory
+open scoped NNReal ENNReal
+
+/-- Expected absolute error bounded by the square root of variance plus absolute bias. -/
+theorem absolute_risk_of_bias_variance {Ω : Type*} [MeasurableSpace Ω]
+    (μ : Measure Ω) [IsProbabilityMeasure μ] {T : Ω→ℝ} (hT : MemLp T 2 μ) (v : ℝ) :
+    (∫⁻ z, ENNReal.ofReal |T z-v| ∂μ) ≤ (evariance T μ)^(1/2:ℝ) + ENNReal.ofReal |(∫ z, T z ∂μ)-v| := by
+  let m := ∫ z, T z ∂μ
+  have hc : MemLp (fun z => T z - m) 2 μ := hT.sub (memLp_const m)
+  have ha : MemLp (fun z => |T z-m|) 2 μ := by simpa only [Real.norm_eq_abs] using hc.norm
+  have hsq := sq_expectation_le μ ha
+  simp only [sq_abs] at hsq
+  rw [← variance_eq_integral hT.aemeasurable] at hsq
+  have hs : (∫ z, |T z-m| ∂μ) ≤ Real.sqrt (variance T μ) :=
+    (Real.le_sqrt (integral_nonneg (fun z => abs_nonneg (T z-m))) (variance_nonneg _ _)).mpr hsq
+  have haI := ha.integrable (by norm_num : (1:ℝ≥0∞)≤2)
+  have he : (∫⁻ z, ENNReal.ofReal |T z-m| ∂μ) ≤ (evariance T μ)^(1/2:ℝ) := by
+    rw [← ofReal_integral_eq_lintegral_ofReal haI (ae_of_all _ (fun z => abs_nonneg _)),
+      ← hT.ofReal_variance_eq,ENNReal.ofReal_rpow_of_nonneg (variance_nonneg _ _) (by norm_num : (0:ℝ)≤1/2),← Real.sqrt_eq_rpow]
+    exact ENNReal.ofReal_le_ofReal hs
+  calc
+    _ ≤ ∫⁻ z, ENNReal.ofReal |T z-m|+ENNReal.ofReal |m-v| ∂μ := by
+      apply lintegral_mono
+      intro z
+      dsimp only
+      rw [← ENNReal.ofReal_add (abs_nonneg _) (abs_nonneg _)]
+      exact ENNReal.ofReal_le_ofReal (abs_sub_le (T z) m v)
+    _ = (∫⁻ z, ENNReal.ofReal |T z-m| ∂μ)+ENNReal.ofReal |m-v| := by
+      rw [lintegral_add_right _ measurable_const,lintegral_const,measure_univ,mul_one]
+    _ ≤ _ := add_le_add he le_rfl
+
+/-- A fixed bandwidth parameter yields a uniform explicit add-one constant.
+The estimate holds over the full large-sample regime used in the minimax theorem. -/
+theorem markIncrement_large {k K : ℝ} (hk : 0<k) (hK : 128≤K) :
+    markIncrementConstant k K (1/64) ≤ 100*K*Real.exp (K/128)/k := by
+  let E := Real.exp (K/128)
+  have e1 : 1≤E := Real.one_le_exp (by linarith : (0:ℝ)≤K/128)
+  have e0 : 0≤E := by linarith
+  have ke : 1≤K*E := by nlinarith only [mul_le_mul_of_nonneg_left e1 (show 0≤K by linarith),hK]
+  have root : 1≤Real.sqrt ((1/64:ℝ)*K) := by
+    have a : (1:ℝ)≤(1/64:ℝ)*K := by linarith
+    simpa using Real.sqrt_le_sqrt a
+  have pi1 : 1≤Real.pi := by linarith [Real.pi_gt_three]
+  have invRoot : (1+E)/Real.sqrt ((1/64:ℝ)*K) ≤ 1+E := by
+    apply (div_le_iff₀ (by linarith)).mpr
+    nlinarith only [mul_le_mul_of_nonneg_left root (show 0≤1+E by linarith)]
+  let U := 1+(2+E)/Real.pi
+  have U0 : 0≤U := by dsimp [U]; positivity
+  have Ule : U≤4*E := by
+    have pp : (2+E)/Real.pi ≤ 2+E := by
+      apply (div_le_iff₀ Real.pi_pos).mpr
+      nlinarith only [mul_le_mul_of_nonneg_left pi1 (show 0≤2+E by linarith)]
+    dsimp [U]; linarith
+  let N := 4+(1/64:ℝ)*K*E+(1+E)/Real.sqrt ((1/64:ℝ)*K)
+  have n0 : 0≤N := by dsimp [N]; positivity
+  have pn : N/Real.pi≤N := by
+    apply (div_le_iff₀ Real.pi_pos).mpr
+    nlinarith only [mul_le_mul_of_nonneg_left pi1 n0]
+  have eLe : E≤K*E := by nlinarith only [mul_nonneg (show 0≤K-1 by linarith) e0]
+  have nk : N≤7*K*E := by dsimp [N]; linarith
+  have uk : U*(1+K)≤8*K*E := by
+    have z := mul_le_mul_of_nonneg_right Ule (show 0≤1+K by linarith)
+    nlinarith only [z,eLe]
+  have eq : k*(markIncrementConstant k K (1/64)) = 1/2+N/Real.pi+21*U+4*(U*(1+K)) := by
+    have hE : Real.exp ((1/64:ℝ)*K/2)=E := by dsimp [E]; congr 1; ring
+    unfold markIncrementConstant
+    dsimp only
+    rw [hE]
+    dsimp [N,U]
+    field_simp <;> ring
+  apply (le_div_iff₀ hk).mpr
+  rw [mul_comm,eq]
+  change _ ≤ 100*K*E
+  have e2 : 2*E≤K*E := by nlinarith only [mul_nonneg (show 0≤K-2 by linarith) e0]
+  nlinarith only [pn,nk,uk,Ule,e2,ke]
+
+/-- The extra square root of the number of exceptional ranks is absorbed
+by the logarithm when K is the double logarithm of the Poisson mean. -/
+theorem bandwidth_variance_remainder {k K : ℝ} (hk : 0<Real.log k)
+    (hK : K=Real.log (Real.log k)) (hlarge : 128≤K) :
+    K^2*Real.exp (K/128) ≤ Real.sqrt (Real.log k) := by
+  have hpow : K^2 ≤ Real.exp (3*K/8) := by
+    have h3 := Real.pow_div_factorial_le_exp (3*K/8) (show 0≤3*K/8 by linarith) 3
+    norm_num [Nat.factorial] at h3
+    nlinarith only [h3,mul_nonneg (show 0≤K-128 by linarith) (sq_nonneg K),hlarge,sq_nonneg K]
+  have root : Real.sqrt (Real.log k)=Real.exp (K/2) := by
+    rw [Real.sqrt_eq_rpow,Real.rpow_def_of_pos hk,← hK]
+    congr 1
+    ring
+  rw [root]
+  calc
+    _ ≤ Real.exp (3*K/8)*Real.exp (K/128) := mul_le_mul_of_nonneg_right hpow (Real.exp_pos _).le
+    _ ≤ _ := by rw [← Real.exp_add]; apply Real.exp_le_exp.mpr; linarith
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory
+open scoped NNReal ENNReal
+
+private lemma bias_bandwidth {k K η J : ℝ} (hJ : 0≤J) (hk : 1≤k) (hlog : 1≤Real.log k)
+    (hK : K=Real.log (Real.log k)) (hlarge : 128≤K) (hη : 0<η) (hη1 : η≤1/16) :
+    (128/Real.sqrt η)*J*((1+Real.sqrt (Real.log k))/Real.sqrt (k*K) + 2*(K*Real.exp (2*η*K))/Real.sqrt k)
+      ≤ (512/Real.sqrt η)*J*Real.sqrt (Real.log k/(k*K)) := by
+  have hk0 : 0<k := by linarith
+  have hK0 : 0<K := by linarith
+  have hL : 0<Real.log k := by linarith
+  have h := PoissonBlock.bandwidth_remainder hL hK hlarge hη1
+  rw [Real.sqrt_div hL.le,Real.sqrt_mul hk0.le]
+  let L := Real.sqrt (Real.log k)
+  let a := Real.sqrt k
+  let b := Real.sqrt K
+  let c := 128/Real.sqrt η
+  let A := K*Real.exp (2*η*K)
+  have L1 : 1≤L := by simpa [L] using Real.sqrt_le_sqrt hlog
+  have a0 : 0<a := Real.sqrt_pos.mpr hk0
+  have b0 : 0<b := Real.sqrt_pos.mpr hK0
+  have c0 : 0≤c := by dsimp [c]; positivity
+  have bg : A/a ≤ L/(a*b) := by
+    apply (div_le_div_iff₀ a0 (mul_pos a0 b0)).mpr
+    change A*b≤L at h
+    nlinarith only [mul_le_mul_of_nonneg_right h a0.le]
+  have sm : (1+L)/(a*b) ≤ (2*L)/(a*b) := div_le_div_of_nonneg_right (by linarith) (mul_pos a0 b0).le
+  have coeff : 512/Real.sqrt η=4*c := by dsimp [c]; ring
+  rw [coeff]
+  change c*J*((1+L)/(a*b)+2*A/a) ≤ (4*c)*J*(L/(a*b))
+  have bnd : (1+L)/(a*b)+2*A/a ≤ 4*(L/(a*b)) := by
+    rw [mul_div_assoc 2 L] at sm
+    rw [mul_div_assoc 2 A]
+    linarith only [bg,sm]
+  nlinarith only [mul_le_mul_of_nonneg_left bnd (mul_nonneg c0 hJ)]
+
+private lemma variance_bandwidth {k K : ℝ} (hk : 0<k) (hlog : 0<Real.log k)
+    (hK : K=Real.log (Real.log k)) (hlarge : 128≤K) (H : ℕ) (hH : (H:ℝ)≤6*(K+2)+1) :
+    Real.sqrt (2*(1+((H:ℝ)+6))*k)*markIncrementConstant k K (1/64) ≤
+      800*Real.sqrt (Real.log k/(k*K)) := by
+  have K0 : 0<K := by linarith
+  have hn : 2*(1+((H:ℝ)+6))≤64*K := by linarith
+  have c0 : 0 ≤ markIncrementConstant k K (1/64) := (abs_nonneg _).trans
+    ((PoissonBlock.positivePartEstimate_add_one 0 0 hk (by linarith : 1≤K) (by norm_num : (0:ℝ)<1/64)).1)
+  have ma := markIncrement_large hk hlarge
+  have a := Real.sqrt_le_sqrt (mul_le_mul_of_nonneg_right hn hk.le)
+  have bb := mul_le_mul a ma c0 (Real.sqrt_nonneg _)
+  have endpt := bandwidth_variance_remainder hlog hK hlarge
+  apply bb.trans
+  rw [Real.sqrt_mul (mul_nonneg (by norm_num : (0:ℝ)≤64) K0.le),Real.sqrt_mul (by norm_num : (0:ℝ)≤64),
+    Real.sqrt_div hlog.le, Real.sqrt_mul hk.le]
+  norm_num
+  have v0 := Real.sqrt_pos.mpr hk
+  have b0 := Real.sqrt_pos.mpr K0
+  have vs := Real.sq_sqrt hk.le
+  have bs := Real.sq_sqrt K0.le
+  field_simp
+  nlinarith only [mul_le_mul_of_nonneg_right endpt hk.le,vs,bs,
+    congrArg (fun x : ℝ => x*(K*Real.exp (K/128))*k) bs,
+    congrArg (fun x : ℝ => x*K*Real.exp (K/128)*(Real.sqrt K)^2) vs]
+
+/-- Single signed triangular contribution has the conjectured scalar critical risk
+at the explicit deterministic tuning K = log(log(k)), uniformly in both population laws. -/
+theorem halfEstimator_critical_risk (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    {p J K : ℝ} (k : ℝ≥0) (hp : 1<p) (hJ : 0<J) (hk : (1:ℝ)≤k) (hlog : 1≤Real.log k)
+    (hK : K=Real.log (Real.log k)) (hlarge : 128≤K)
+    (hm : (∫⁻ t, (ENNReal.ofReal |t|)^(2*p) ∂ν)≤ENNReal.ofReal (J^2)) :
+    let W := 2^(p-1)/(p-1)
+    (∫⁻ z, ENNReal.ofReal |halfEstimator p k K (1/64) z-halfPopulation p μ ν|
+       ∂(poissonSample k μ).prod (poissonSample k ν)) ≤
+       ENNReal.ofReal (((800*(W/p)+(512/Real.sqrt (1/64))*W)*J)*Real.sqrt (Real.log k/((k:ℝ)*K))) := by
+  intro W
+  let ρ := (poissonSample k μ).prod (poissonSample k ν)
+  let T := halfEstimator p k K (1/64)
+  let R := Real.sqrt (Real.log k/((k:ℝ)*K))
+  let C := markIncrementConstant k K (1/64)
+  let H : ℕ := ⌈6*(K+2)⌉₊
+  have hh : 6*(K+2)≤(H:ℝ) := Nat.le_ceil _
+  have hmax : (H:ℝ)≤6*(K+2)+1 := (Nat.ceil_lt_add_one (by linarith : 0≤6*(K+2))).le
+  have hk0 : (0:ℝ)<k := by linarith
+  have hK1 : 1≤K := by linarith
+  have η0 : (0:ℝ)<1/64 := by norm_num
+  have hk' : 0<k := hk0
+  have p0 : 0<p := by linarith
+  have W0 : 0≤W := div_nonneg (Real.rpow_nonneg (by norm_num) _) (by linarith)
+  have c0 : 0≤C := (abs_nonneg _).trans ((PoissonBlock.positivePartEstimate_add_one 0 0 hk0 hK1 η0).1)
+  have cs : ENNReal.ofReal (C*W/p) = markScale p k K (1/64) := by
+    rw [ENNReal.ofReal_div_of_pos p0,ENNReal.ofReal_mul c0]; rfl
+  have hT : MemLp T 2 ρ := halfEstimator_memLp_two μ ν k hp hk' (by linarith) η0 (hm.trans_lt ENNReal.ofReal_lt_top)
+  have vb := halfEstimator_variance μ ν k hp hk' hK1 η0 H hh (hm.trans_lt ENNReal.ofReal_lt_top)
+  have orig : evariance T ρ ≤ ENNReal.ofReal (2*(C*W/p)^2*(1+((H:ℝ)+6))*((k:ℝ)*(J^2))) := by
+    apply vb.trans
+    have sc := mul_le_mul_of_nonneg_left hm (show 0≤(k:ℝ≥0∞) from zero_le)
+    have pr := mul_le_mul_of_nonneg_left sc (show 0≤2*markScale p k K (1/64)^2*(1+ENNReal.ofReal ((H:ℝ)+6)) from zero_le)
+    apply pr.trans_eq
+    simp (disch := positivity) only [ENNReal.ofReal_mul,ENNReal.ofReal_add,ENNReal.ofReal_one,ENNReal.ofReal_ofNat,
+      ENNReal.ofReal_pow,ENNReal.ofReal_coe_nnreal,cs]
+  have vReal : variance T ρ ≤ 2*(C*W/p)^2*(1+((H:ℝ)+6))*((k:ℝ)*(J^2)) :=
+    (ENNReal.ofReal_le_ofReal_iff (by positivity)).mp (hT.ofReal_variance_eq.trans_le orig)
+  have sqrtBound : Real.sqrt (variance T ρ) ≤ 800*(W/p)*J*R := by
+    have h := Real.sqrt_le_sqrt vReal
+    have e : 2*(C*W/p)^2*(1+((H:ℝ)+6))*((k:ℝ)*J^2) =
+        (2*(1+((H:ℝ)+6))*(k:ℝ))*(C*(W/p)*J)^2 := by ring
+    rw [e,Real.sqrt_mul (by positivity),Real.sqrt_sq (by positivity : 0≤C*(W/p)*J)] at h
+    have v := variance_bandwidth hk0 (by linarith) hK hlarge H hmax
+    change Real.sqrt _ * C ≤ 800*R at v
+    nlinarith only [h,mul_le_mul_of_nonneg_right v (mul_nonneg (div_nonneg W0 p0.le) hJ.le)]
+  have sd : (evariance T ρ)^(1/2:ℝ) ≤ ENNReal.ofReal (800*(W/p)*J*R) := by
+    rw [← hT.ofReal_variance_eq,ENNReal.ofReal_rpow_of_nonneg (variance_nonneg _ _) (by norm_num : (0:ℝ)≤1/2),← Real.sqrt_eq_rpow]
+    exact ENNReal.ofReal_le_ofReal sqrtBound
+  have b := halfEstimator_bias μ ν k hp hJ hk hK1 η0 (by norm_num) hm
+  have br := bias_bandwidth hJ.le hk hlog hK hlarge η0 (by norm_num)
+  have bd : ENNReal.ofReal |(∫ z, T z ∂ρ)-halfPopulation p μ ν| ≤ ENNReal.ofReal (W*((512/Real.sqrt (1/64))*J*R)) := by
+    apply b.trans
+    rw [ENNReal.ofReal_mul W0]
+    exact mul_le_mul_of_nonneg_left (ENNReal.ofReal_le_ofReal br) zero_le
+  apply (absolute_risk_of_bias_variance ρ hT (halfPopulation p μ ν)).trans
+  apply (add_le_add sd bd).trans_eq
+  rw [← ENNReal.ofReal_add (by positivity) (by positivity)]
+  congr 1
+  dsimp only [R]
+  ring
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory Set
+open scoped NNReal ENNReal
+
+private noncomputable def diagonalHinge (k K η : ℝ) (z : RandomSample ℝ×RandomSample ℝ) (y : ℝ) : ℝ :=
+  PoissonBlock.positivePartEstimate k K η (sampleCount (Ioi y) z.1) (sampleCount (Ioi y) z.2)
+
+private lemma measurable_diagonalHinge (k K η : ℝ) :
+    Measurable (fun w : (RandomSample ℝ×RandomSample ℝ)×ℝ => diagonalHinge k K η w.1 w.2) := by
+  have a : Measurable (fun w : (RandomSample ℝ×RandomSample ℝ)×ℝ => sampleCount (Ioi w.2) w.1.1) :=
+    measurable_thresholdCount.comp ((measurable_fst.comp measurable_fst).prodMk measurable_snd)
+  have b : Measurable (fun w : (RandomSample ℝ×RandomSample ℝ)×ℝ => sampleCount (Ioi w.2) w.1.2) :=
+    measurable_thresholdCount.comp ((measurable_snd.comp measurable_fst).prodMk measurable_snd)
+  exact (measurable_of_countable (fun t : ℕ×ℕ => PoissonBlock.positivePartEstimate k K η t.1 t.2)).comp (a.prodMk b)
+
+/-- One positive-part contribution on the positive half-line at the endpoint p = 1. -/
+noncomputable def diagonalEstimator (k K η : ℝ) (z : RandomSample ℝ×RandomSample ℝ) : ℝ :=
+  ∫ y in Ioi (0:ℝ), diagonalHinge k K η z y
+
+lemma measurable_diagonalEstimator (k K η : ℝ) : Measurable (diagonalEstimator k K η) :=
+  ((measurable_diagonalHinge k K η).stronglyMeasurable.integral_prod_right').measurable
+
+noncomputable def diagonalPopulation (μ ν : Measure ℝ) : ℝ :=
+  ∫ y in Ioi (0:ℝ), max (ν.real (Ioi y)-μ.real (Ioi y)) 0
+
+private noncomputable def countDom (k K η : ℝ) := (4*(1+(2+Real.exp (η*K/2))/Real.pi)/k)*(1+K)
+
+private lemma diagonal_dominating {k K η : ℝ} (hk : 0<k) (hK : 0<K) (hη : 0<η) (z : RandomSample ℝ×RandomSample ℝ) :
+    (∫⁻ y in Ioi (0:ℝ), ‖diagonalHinge k K η z y‖ₑ) ≤ ENNReal.ofReal (countDom k K η)*positiveSampleMoment 1 z.2 := by
+  have mY : Measurable (fun y : ℝ => (sampleCount (Ioi y) z.2 : ℝ≥0∞)) :=
+    (measurable_of_countable (fun b : ℕ => (b:ℝ≥0∞))).comp (measurable_thresholdCount.comp (measurable_const.prodMk measurable_id))
+  calc
+    _ ≤ ∫⁻ y in Ioi (0:ℝ), ENNReal.ofReal (countDom k K η)*(sampleCount (Ioi y) z.2:ℝ≥0∞) := by
+      apply lintegral_mono
+      intro y
+      dsimp only
+      simpa only [diagonalHinge,countDom,← ofReal_norm,Real.norm_eq_abs] using positivePart_count_dom (sampleCount (Ioi y) z.1) (sampleCount (Ioi y) z.2) hk hK hη
+    _ = _ := by
+      rw [lintegral_const_mul _ mY]
+      have h := empirical_tail_layer z.2 (by norm_num : (0:ℝ)<1)
+      simpa only [sub_self,Real.rpow_zero,ENNReal.ofReal_one,one_mul,div_one,positiveSampleMoment] using congrArg (fun w => ENNReal.ofReal (countDom k K η)*w) h
+
+private lemma integrable_diagonal {k K η : ℝ} (hk : 0<k) (hK : 0<K) (hη : 0<η) (z : RandomSample ℝ×RandomSample ℝ) :
+    Integrable (diagonalHinge k K η z) (volume.restrict (Ioi (0:ℝ))) := by
+  refine ⟨((measurable_diagonalHinge k K η).comp (measurable_const.prodMk measurable_id)).aestronglyMeasurable,?_⟩
+  rw [hasFiniteIntegral_iff_enorm]
+  exact (diagonal_dominating hk hK hη z).trans_lt (ENNReal.mul_lt_top ENNReal.ofReal_lt_top
+    (ENNReal.sum_lt_top.mpr (fun i _ => ENNReal.ofReal_lt_top)))
+
+private lemma integrable_joint_diagonal (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    {K η : ℝ} (k : ℝ≥0) (hk : 0<k) (hK : 0<K) (hη : 0<η)
+    (hm : (∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂ν)<⊤) :
+    Integrable (fun w : (RandomSample ℝ×RandomSample ℝ)×ℝ => diagonalHinge k K η w.1 w.2)
+      (((poissonSample k μ).prod (poissonSample k ν)).prod (volume.restrict (Ioi 0))) := by
+  let P := (poissonSample k μ).prod (poissonSample k ν)
+  refine ⟨(measurable_diagonalHinge k K η).aestronglyMeasurable,?_⟩
+  rw [hasFiniteIntegral_iff_enorm,lintegral_prod _ (measurable_diagonalHinge k K η).enorm.aemeasurable]
+  apply (lintegral_mono (fun z => diagonal_dominating (show 0<(k:ℝ) from hk) hK hη z)).trans_lt
+  rw [lintegral_const_mul _ (f:=fun z : RandomSample ℝ×RandomSample ℝ => positiveSampleMoment 1 z.2)
+        ((measurable_positiveSampleMoment 1).comp measurable_snd)]
+  apply ENNReal.mul_lt_top ENNReal.ofReal_lt_top
+  have e : (∫⁻ z : RandomSample ℝ×RandomSample ℝ, positiveSampleMoment 1 z.2 ∂P) =
+      ∫⁻ w, positiveSampleMoment 1 w ∂poissonSample k ν := measurePreserving_snd.lintegral_comp (measurable_positiveSampleMoment _)
+  rw [e]
+  simp only [positiveSampleMoment]
+  rw [poissonSample_sum_lintegral ν k (fun t => ENNReal.ofReal ((max t 0)^(1:ℝ))) (by fun_prop)]
+  exact ENNReal.mul_lt_top (by finiteness) (finite_pos_moment ν (by norm_num : (0:ℝ)≤1) hm)
+
+private lemma diagonalPopulation_integrable (μ ν : Measure ℝ) [IsProbabilityMeasure ν]
+    (hm : (∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂ν)<⊤) :
+    Integrable (fun y => max (ν.real (Ioi y)-μ.real (Ioi y)) 0) (volume.restrict (Ioi (0:ℝ))) := by
+  have mg : Measurable (fun y => max (ν.real (Ioi y)-μ.real (Ioi y)) 0) :=
+    (((measurable_tail ν).ennreal_toReal).sub ((measurable_tail μ).ennreal_toReal)).max measurable_const
+  refine ⟨mg.aestronglyMeasurable,?_⟩
+  rw [hasFiniteIntegral_iff_enorm]
+  have b (y : ℝ) : ‖max (ν.real (Ioi y)-μ.real (Ioi y)) 0‖ₑ ≤ ν (Ioi y) := by
+    rw [Real.enorm_of_nonneg (le_max_right _ _),← ENNReal.ofReal_toReal (measure_ne_top ν (Ioi y))]
+    exact ENNReal.ofReal_le_ofReal (max_le (sub_le_self _ measureReal_nonneg) measureReal_nonneg)
+  apply (lintegral_mono b).trans_lt
+  have h := population_tail_layer ν (by norm_num : (0:ℝ)<1)
+  simp only [sub_self,Real.rpow_zero,ENNReal.ofReal_one,one_mul,div_one] at h
+  rw [h]
+  exact finite_pos_moment ν (by norm_num : (0:ℝ)≤1) hm
+
+/-- Bias at the endpoint p = 1 under the actual Poisson data, using the same
+sample at every threshold and including atomic distributions. -/
+theorem diagonalEstimator_bias (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    {J K η : ℝ} (k : ℝ≥0) (hJ : 0<J) (hk : (1:ℝ)≤k) (hK : 1≤K) (hη : 0<η) (hη1 : η≤1)
+    (hm : (∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂ν)≤ENNReal.ofReal (J^2)) :
+    let P := (poissonSample k μ).prod (poissonSample k ν)
+    ENNReal.ofReal |(∫ z, diagonalEstimator k K η z ∂P)-diagonalPopulation μ ν| ≤
+      ENNReal.ofReal ((128/Real.sqrt η)*J*((1+Real.sqrt (Real.log k))/Real.sqrt ((k:ℝ)*K)+2*(K*Real.exp (2*η*K))/Real.sqrt k)) := by
+  intro P
+  have hk0 : 0<k := by exact_mod_cast (show (0:ℝ)<k by linarith)
+  have hJnt := integrable_joint_diagonal μ ν k hk0 (by linarith : 0<K) hη (hm.trans_lt ENNReal.ofReal_lt_top)
+  unfold diagonalEstimator diagonalPopulation
+  rw [integral_integral_swap hJnt,← integral_sub hJnt.integral_prod_right (diagonalPopulation_integrable μ ν (hm.trans_lt ENNReal.ofReal_lt_top))]
+  apply (abs_integral_lintegral _ _).trans
+  let X (v : ℝ) := max v 0
+  have mX : AEMeasurable X ν := (measurable_id.max measurable_const).aemeasurable
+  have v := PoissonBlock.hingeBias_sup_moment_rate ν mX (ae_of_all _ fun t => le_max_right t 0)
+    (by norm_num : (1:ℝ)≤1) hJ hk hK hη hη1 ((pos_moment_le ν (by norm_num : (0:ℝ)≤1)).trans hm)
+  apply le_trans _ v
+  apply setLIntegral_mono' measurableSet_Ioi
+  intro y hy
+  have cut : {v : ℝ | y<X v} = Ioi y := by ext t; simp [X,not_lt.mpr (show 0<y from hy).le]
+  change ENNReal.ofReal (thresholdBias μ ν k K η y y) ≤ _
+  rw [thresholdBias_eq μ ν k hk0]
+  simp only [sub_self,Real.rpow_zero,ENNReal.ofReal_one,one_mul,cut,Real.toNNReal_coe]
+  exact le_iSup (fun r : ℝ≥0 => ENNReal.ofReal (PoissonBlock.hingeBias k K η r (k*(ν (Ioi y)).toNNReal))) (k*(μ (Ioi y)).toNNReal)
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory Set Finset
+open scoped NNReal ENNReal
+
+private lemma length_indicator (h : ℝ) :
+    (∫⁻ y in Ioi (0:ℝ), if y<h then (1:ℝ≥0∞) else 0) = ENNReal.ofReal (max h 0) := by
+  have b (y : ℝ) : (if y<h then (1:ℝ≥0∞) else 0) = (Measure.dirac h) (Ioi y) := by
+    by_cases hy : y<h <;> simp [Measure.dirac_apply' _ measurableSet_Ioi,hy]
+  simp_rw [b]
+  have e := population_tail_layer (Measure.dirac h) (by norm_num : (0:ℝ)<1)
+  simpa only [sub_self,Real.rpow_zero,ENNReal.ofReal_one,one_mul,div_one,Real.rpow_one,lintegral_dirac] using e
+
+private lemma diagonal_diff_height {k K η a C : ℝ} (hk : 0<k) (hK : 0<K) (hη : 0<η)
+    (z w : RandomSample ℝ×RandomSample ℝ)
+    (bd : ∀ y, |diagonalHinge k K η z y-diagonalHinge k K η w y|≤C)
+    (off : ∀ y, a≤y → diagonalHinge k K η z y=diagonalHinge k K η w y) :
+    ENNReal.ofReal |diagonalEstimator k K η z-diagonalEstimator k K η w| ≤ ENNReal.ofReal C*ENNReal.ofReal (max a 0) := by
+  rw [diagonalEstimator,diagonalEstimator,← integral_sub (integrable_diagonal hk hK hη z) (integrable_diagonal hk hK hη w)]
+  apply (abs_integral_lintegral _ _).trans
+  rw [← length_indicator,← lintegral_const_mul' _ _ ENNReal.ofReal_ne_top]
+  apply lintegral_mono
+  intro y
+  dsimp only
+  by_cases hy : y<a
+  · simp only [if_pos hy,mul_one]; exact ENNReal.ofReal_le_ofReal (bd y)
+  · simp only [if_neg hy,off y (le_of_not_gt hy),sub_self,abs_zero,ENNReal.ofReal_zero,mul_zero,le_refl]
+
+private lemma diagonal_diff_left {k K η : ℝ} (hk : 0<k) (hK : 1≤K) (hη : 0<η) (a : ℝ) (z w : RandomSample ℝ) :
+    ENNReal.ofReal |diagonalEstimator k K η (prependMark a z,w)-diagonalEstimator k K η (z,w)| ≤
+       ENNReal.ofReal (markIncrementConstant k K η)*ENNReal.ofReal (max a 0) := by
+  classical
+  have ca (A B : ℕ) := (PoissonBlock.positivePartEstimate_add_one A B hk hK hη).1
+  have c0 : 0 ≤ markIncrementConstant k K η := (abs_nonneg _).trans (ca 0 0)
+  apply diagonal_diff_height hk (by linarith) hη
+  · intro y
+    simp only [diagonalHinge,sampleCount_prepend]
+    split_ifs
+    · exact ca _ _
+    · simpa only [sub_self,abs_zero] using c0
+  · intro y hy; simp only [diagonalHinge,sampleCount_prepend,Set.mem_Ioi,if_neg (not_lt_of_ge hy)]
+
+private lemma diagonal_diff_right {k K η : ℝ} (hk : 0<k) (hK : 1≤K) (hη : 0<η) (a : ℝ) (z w : RandomSample ℝ) :
+    ENNReal.ofReal |diagonalEstimator k K η (z,prependMark a w)-diagonalEstimator k K η (z,w)| ≤
+       ENNReal.ofReal (markIncrementConstant k K η)*ENNReal.ofReal (max a 0) := by
+  classical
+  have ca (A B : ℕ) := (PoissonBlock.positivePartEstimate_add_one A B hk hK hη).2
+  have c0 : 0 ≤ markIncrementConstant k K η := (abs_nonneg _).trans (ca 0 0)
+  apply diagonal_diff_height hk (by linarith) hη
+  · intro y
+    simp only [diagonalHinge,sampleCount_prepend]
+    split_ifs
+    · exact ca _ _
+    · simpa only [sub_self,abs_zero] using c0
+  · intro y hy; simp only [diagonalHinge,sampleCount_prepend,Set.mem_Ioi,if_neg (not_lt_of_ge hy)]
+
+private lemma diagonal_count_congr (k K η : ℝ) (z w : RandomSample ℝ×RandomSample ℝ)
+    (a : ∀ t : ℝ, sampleCount (Ioi t) z.1=sampleCount (Ioi t) w.1)
+    (b : ∀ t : ℝ, sampleCount (Ioi t) z.2=sampleCount (Ioi t) w.2) :
+    diagonalEstimator k K η z=diagonalEstimator k K η w := by
+  unfold diagonalEstimator diagonalHinge
+  simp_rw [a,b]
+
+private lemma diagonal_square {a u C : ℝ}
+    (h : ENNReal.ofReal |u|≤ENNReal.ofReal C*ENNReal.ofReal (max a 0)) :
+    ENNReal.ofReal (u^2) ≤ (ENNReal.ofReal C)^2*ENNReal.ofReal ((max a 0)^(2:ℝ)) := by
+  have hs := pow_le_pow_left' h 2
+  simpa only [mul_pow,← ENNReal.ofReal_pow (abs_nonneg _),sq_abs,← ENNReal.ofReal_pow (le_max_right a 0),Real.rpow_two] using hs
+
+/-- At p = 1 either input obeys the same pathwise empirical quadratic-moment bound. -/
+theorem diagonal_deletion_bounds {k K η : ℝ} (hk : 0<k) (hK : 1≤K) (hη : 0<η) (z w : RandomSample ℝ) :
+    deletionEnergy (fun x => diagonalEstimator k K η (x,w)) z ≤
+      (ENNReal.ofReal (markIncrementConstant k K η))^2*positiveSampleMoment 2 z ∧
+    deletionEnergy (fun y => diagonalEstimator k K η (z,y)) w ≤
+      (ENNReal.ofReal (markIncrementConstant k K η))^2*positiveSampleMoment 2 w := by
+  constructor
+  · rcases z with ⟨m,X⟩
+    cases m with
+    | zero => simp [deletionEnergy,positiveSampleMoment]
+    | succ m =>
+      rw [positiveSampleMoment,Finset.mul_sum]
+      apply sum_le_sum
+      intro i _
+      have eq := diagonal_count_congr k K η (prependMark (X i) ⟨m,delTuple X i⟩,w) (⟨m+1,X⟩,w)
+        (restore_count X i) (fun _ => rfl)
+      have h := diagonal_diff_left hk hK hη (X i) ⟨m,delTuple X i⟩ w
+      rw [eq] at h
+      exact diagonal_square h
+  · rcases w with ⟨m,Y⟩
+    cases m with
+    | zero => simp [deletionEnergy,positiveSampleMoment]
+    | succ m =>
+      rw [positiveSampleMoment,Finset.mul_sum]
+      apply sum_le_sum
+      intro i _
+      have eq := diagonal_count_congr k K η (z,prependMark (Y i) ⟨m,delTuple Y i⟩) (z,⟨m+1,Y⟩)
+        (fun _ => rfl) (restore_count Y i)
+      have h := diagonal_diff_right hk hK hη (Y i) z ⟨m,delTuple Y i⟩
+      rw [eq] at h
+      exact diagonal_square h
+
+private lemma diag_memLp_two (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    {K η : ℝ} (k : ℝ≥0) (hk : 0<k) (hK : 0<K) (hη : 0<η)
+    (hm : (∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂ν)<⊤) :
+    MemLp (diagonalEstimator k K η) 2 ((poissonSample k μ).prod (poissonSample k ν)) := by
+  let g (t : ℝ) := max t 0
+  have mG : Measurable g := measurable_id.max measurable_const
+  have gi (t : ℝ) : 0≤g t := le_max_right _ _
+  have m2 := (pos_moment_le ν (by norm_num : (0:ℝ)≤1)).trans_lt hm
+  have gm : (∫⁻ t, ENNReal.ofReal ((g t)^2) ∂ν)<⊤ := by simpa only [mul_one,Real.rpow_two,g] using m2
+  let T := diagonalEstimator k K η
+  let D := ENNReal.ofReal (countDom k K η)
+  let P := (poissonSample k μ).prod (poissonSample k ν)
+  have eq (w : RandomSample ℝ) : positiveSampleMoment 1 w = ENNReal.ofReal (sampleSum g w) := by
+    simp only [positiveSampleMoment,sampleSum,g,Real.rpow_one,ENNReal.ofReal_sum_of_nonneg (fun _ _ => le_max_right _ _)]
+  have point (z : RandomSample ℝ×RandomSample ℝ) : ENNReal.ofReal |T z| ≤ D*ENNReal.ofReal (sampleSum g z.2) := by
+    have h := diagonal_dominating (show 0<(k:ℝ) from hk) hK hη z
+    rw [eq] at h
+    simpa only [T,diagonalEstimator,D,← ofReal_norm,Real.norm_eq_abs] using
+      (enorm_integral_le_lintegral_enorm (μ := volume.restrict (Ioi (0:ℝ))) (diagonalHinge k K η z)).trans h
+  have s0 (w : RandomSample ℝ) : 0 ≤ sampleSum g w := Finset.sum_nonneg (fun i _ => gi _)
+  have point2 (z : RandomSample ℝ×RandomSample ℝ) : ENNReal.ofReal ((T z)^2) ≤ D^2*ENNReal.ofReal ((sampleSum g z.2)^2) := by
+    simpa only [mul_pow,← ENNReal.ofReal_pow (abs_nonneg _),sq_abs,← ENNReal.ofReal_pow (s0 _)] using pow_le_pow_left' (point z) 2
+  have mt : Measurable T := measurable_diagonalEstimator _ _ _
+  have mS : Measurable (fun w => ENNReal.ofReal ((sampleSum g w)^2)) := ENNReal.measurable_ofReal.comp ((measurable_sampleSum mG).pow_const _)
+  have snd : (∫⁻ z : RandomSample ℝ×RandomSample ℝ, ENNReal.ofReal ((sampleSum g z.2)^2) ∂P) =
+      ∫⁻ w, ENNReal.ofReal ((sampleSum g w)^2) ∂poissonSample k ν := measurePreserving_snd.lintegral_comp mS
+  apply (memLp_two_iff_integrable_sq mt.aestronglyMeasurable).mpr
+  refine ⟨(mt.pow_const _).aestronglyMeasurable,?_⟩
+  rw [hasFiniteIntegral_iff_enorm]
+  change (∫⁻ z, ‖T z^2‖ₑ ∂P)<⊤
+  simp only [Real.enorm_of_nonneg (sq_nonneg _)]
+  apply (lintegral_mono point2).trans_lt
+  rw [lintegral_const_mul' _ _ (ENNReal.pow_ne_top ENNReal.ofReal_ne_top),snd]
+  exact ENNReal.mul_lt_top (ENNReal.pow_lt_top ENNReal.ofReal_lt_top) ((poissonSample_sum_square ν k g mG).trans_lt
+    (ENNReal.mul_lt_top (poisson_count_square_lt_top k) gm))
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory
+open scoped NNReal ENNReal
+
+private lemma sample_moment_two (μ : Measure ℝ) [IsProbabilityMeasure μ] (k : ℝ≥0) :
+    (∫⁻ w, positiveSampleMoment 2 w ∂poissonSample k μ) ≤
+      (k:ℝ≥0∞)*(∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂μ) := by
+  unfold positiveSampleMoment
+  rw [poissonSample_sum_lintegral μ k (fun t => ENNReal.ofReal ((max t 0)^(2:ℝ))) (by fun_prop)]
+  apply mul_le_mul_of_nonneg_left _ zero_le
+  simpa only [mul_one] using pos_moment_le μ (by norm_num : (0:ℝ)≤1)
+
+/-- Full unconditional variance bound at the Wasserstein-1 endpoint for the signed
+positive-half-line estimator, under two independent finite-second-moment laws. -/
+theorem diagonalEstimator_variance (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    {K η : ℝ} (k : ℝ≥0) (hk : 0<k) (hK : 1≤K) (hη : 0<η)
+    (hm : (∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂ν)<⊤) :
+    evariance (diagonalEstimator k K η) ((poissonSample k μ).prod (poissonSample k ν)) ≤
+      2*(ENNReal.ofReal (markIncrementConstant k K η))^2*(k:ℝ≥0∞)*
+       ((∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂ν)+(∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂μ)) := by
+  let A := poissonSample k μ
+  let B := poissonSample k ν
+  let T := diagonalEstimator k K η
+  let M := positiveSampleMoment 2
+  let c := (ENNReal.ofReal (markIncrementConstant k K η))^2
+  let J (ρ : Measure ℝ) := ∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂ρ
+  have mT : Measurable T := measurable_diagonalEstimator _ _ _
+  have hT : MemLp T 2 (A.prod B) := diag_memLp_two μ ν k hk (by linarith) hη hm
+  have mM : Measurable M := measurable_positiveSampleMoment _
+  have r (z : RandomSample ℝ) (n : ℕ) : tupleSymmetric (fun w : Fin n→ℝ => T (z,⟨n,w⟩)) :=
+    fun σ y => diagonal_count_congr k K η _ _ (fun _ => rfl) (fun _ => count_perm y σ _)
+  have l (w : RandomSample ℝ) (n : ℕ) : tupleSymmetric (fun z : Fin n→ℝ => T (⟨n,z⟩,w)) :=
+    fun σ x => diagonal_count_congr k K η _ _ (fun _ => count_perm x σ _) (fun _ => rfl)
+  have outer : (∫⁻ z, evariance (fun w => T (z,w)) B ∂A) ≤ 2*(c*((k:ℝ≥0∞)*J ν)) := by
+    calc
+      _ ≤ ∫⁻ _ : RandomSample ℝ, 2*(c*(∫⁻ w, M w ∂B)) ∂A := by
+        apply lintegral_mono_ae
+        filter_upwards [sections_memLp_two A B mT hT] with z hz
+        apply (marked_poisson_deletion ν k hk _ (mT.comp (measurable_const.prodMk measurable_id)) hz (r z)).trans
+        apply mul_le_mul_of_nonneg_left _ zero_le
+        apply (lintegral_mono (fun w => (diagonal_deletion_bounds (show (0:ℝ)<k from hk) hK hη z w).2)).trans_eq
+        exact lintegral_const_mul c mM
+      _ ≤ _ := by simp only [lintegral_const,measure_univ,mul_one]; gcongr; exact sample_moment_two ν k
+  have inner : (∫⁻ w, evariance (fun z => T (z,w)) A ∂B) ≤ 2*(c*((k:ℝ≥0∞)*J μ)) := by
+    have hs := hT.comp_measurePreserving (Measure.measurePreserving_swap (μ:=B) (ν:=A))
+    have ms : Measurable (fun w : RandomSample ℝ×RandomSample ℝ => T (w.2,w.1)) := mT.comp measurable_swap
+    calc
+      _ ≤ ∫⁻ _ : RandomSample ℝ, 2*(c*(∫⁻ z, M z ∂A)) ∂B := by
+        apply lintegral_mono_ae
+        filter_upwards [sections_memLp_two B A ms hs] with w hw
+        apply (marked_poisson_deletion μ k hk _ (mT.comp (measurable_id.prodMk measurable_const)) hw (l w)).trans
+        apply mul_le_mul_of_nonneg_left _ zero_le
+        apply (lintegral_mono (fun z => (diagonal_deletion_bounds (show (0:ℝ)<k from hk) hK hη z w).1)).trans_eq
+        exact lintegral_const_mul c mM
+      _ ≤ _ := by simp only [lintegral_const,measure_univ,mul_one]; gcongr; exact sample_moment_two μ k
+  apply (product_evariance_tensorization A B mT hT).trans
+  apply (add_le_add outer inner).trans_eq
+  change 2*(c*((k:ℝ≥0∞)*J ν))+2*(c*((k:ℝ≥0∞)*J μ)) = 2*c*(k:ℝ≥0∞)*(J ν+J μ)
+  ring
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory
+open scoped NNReal ENNReal
+
+/-- Critical absolute-error rate for one actual signed Wasserstein-1 half-line estimate,
+using a single pair of Poisson clouds and the full second-moment budget. -/
+theorem diagonalEstimator_critical_risk (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    {J K : ℝ} (k : ℝ≥0) (hJ : 0<J) (hk : (1:ℝ)≤k) (hlog : 1≤Real.log k)
+    (hK : K=Real.log (Real.log k)) (hlarge : 128≤K)
+    (hm : (∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂ν)+(∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂μ)≤ENNReal.ofReal (J^2)) :
+    (∫⁻ z, ENNReal.ofReal |diagonalEstimator k K (1/64) z-diagonalPopulation μ ν|
+      ∂(poissonSample k μ).prod (poissonSample k ν)) ≤
+      ENNReal.ofReal (((800+512/Real.sqrt (1/64))*J)*Real.sqrt (Real.log k/((k:ℝ)*K))) := by
+  let T := diagonalEstimator k K (1/64)
+  let P := (poissonSample k μ).prod (poissonSample k ν)
+  let C := markIncrementConstant k K (1/64)
+  let R := Real.sqrt (Real.log k/((k:ℝ)*K))
+  have hk0 : (0:ℝ)<k := by linarith
+  have hk' : 0<k := hk0
+  have K1 : 1≤K := by linarith
+  have η0 : (0:ℝ)<1/64 := by norm_num
+  have hν : (∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂ν)≤ENNReal.ofReal (J^2) := (le_self_add).trans hm
+  have ht : MemLp T 2 P := diag_memLp_two μ ν k hk' (by linarith) η0 (hν.trans_lt ENNReal.ofReal_lt_top)
+  have c0 : 0≤C := (abs_nonneg _).trans ((PoissonBlock.positivePartEstimate_add_one 0 0 hk0 K1 η0).1)
+  have vb := diagonalEstimator_variance μ ν k hk' K1 η0 (hν.trans_lt ENNReal.ofReal_lt_top)
+  have nv : variance T P ≤ 2*C^2*(k:ℝ)*J^2 := by
+    apply (ENNReal.ofReal_le_ofReal_iff (by positivity)).mp
+    apply ht.ofReal_variance_eq.trans_le
+    apply vb.trans
+    apply (mul_le_mul_of_nonneg_left hm (show 0≤2*(ENNReal.ofReal C)^2*(k:ℝ≥0∞) from zero_le)).trans_eq
+    simp (disch := positivity) only [ENNReal.ofReal_mul,ENNReal.ofReal_ofNat,ENNReal.ofReal_pow,ENNReal.ofReal_coe_nnreal]
+  have sd : (evariance T P)^(1/2:ℝ) ≤ ENNReal.ofReal (800*J*R) := by
+    rw [← ht.ofReal_variance_eq,ENNReal.ofReal_rpow_of_nonneg (variance_nonneg _ _) (by norm_num : (0:ℝ)≤1/2),← Real.sqrt_eq_rpow]
+    apply ENNReal.ofReal_le_ofReal
+    have v := Real.sqrt_le_sqrt nv
+    rw [show 2*C^2*(k:ℝ)*J^2=2*(k:ℝ)*(C*J)^2 by ring,
+      Real.sqrt_mul (by positivity),Real.sqrt_sq (mul_nonneg c0 hJ.le)] at v
+    have b := variance_bandwidth hk0 (by linarith) hK hlarge 0 (by norm_num; linarith)
+    have b0 : Real.sqrt (2*(k:ℝ))*C ≤ 800*R := by
+      apply le_trans _ b
+      apply mul_le_mul_of_nonneg_right _ c0
+      apply Real.sqrt_le_sqrt
+      push_cast
+      linarith
+    nlinarith only [v,mul_le_mul_of_nonneg_right b0 hJ.le]
+  have b := diagonalEstimator_bias μ ν k hJ hk K1 η0 (by norm_num) hν
+  have r := bias_bandwidth hJ.le hk hlog hK hlarge η0 (by norm_num)
+  have bd : ENNReal.ofReal |(∫ z, T z ∂P)-diagonalPopulation μ ν| ≤ ENNReal.ofReal ((512/Real.sqrt (1/64))*J*R) :=
+    b.trans (ENNReal.ofReal_le_ofReal r)
+  apply (absolute_risk_of_bias_variance P ht (diagonalPopulation μ ν)).trans
+  apply (add_le_add sd bd).trans_eq
+  rw [← ENNReal.ofReal_add (by positivity) (by positivity)]
+  congr 1
+  dsimp only [R]
+  ring
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory Set
+open scoped NNReal ENNReal
+
+variable {Ω Λ : Type*} [MeasurableSpace Ω] [MeasurableSpace Λ]
+
+/-- Apply a scalar projection or other observable to every point, preserving the sample size. -/
+def mapMarks (f : Ω→Λ) (z : RandomSample Ω) : RandomSample Λ := ⟨z.1,fun i => f (z.2 i)⟩
+
+lemma measurable_mapMarks {f : Ω→Λ} (mf : Measurable f) : Measurable (mapMarks f) := by
+  intro s hs
+  apply MeasurableSpace.measurableSet_iInf.mpr
+  intro n
+  exact ((measurable_sampleMk n).comp (measurable_pi_lambda _ (fun i : Fin n => mf.comp (measurable_pi_apply i)))) hs
+
+/-- Commutation of a projection with the entire Poisson sample experiment. -/
+theorem map_poissonSample (μ : Measure Ω) [IsProbabilityMeasure μ] (k : ℝ≥0) {f : Ω→Λ} (mf : Measurable f) :
+    (poissonSample k μ).map (mapMarks f) = poissonSample k (μ.map f) := by
+  haveI : IsProbabilityMeasure (μ.map f) := Measure.isProbabilityMeasure_map mf.aemeasurable
+  rw [poissonSample,Measure.map_sum (measurable_mapMarks mf).aemeasurable,poissonSample]
+  congr 1
+  funext n
+  rw [Measure.map_smul,Measure.map_map (measurable_mapMarks mf) (measurable_sampleMk n)]
+  have mT : Measurable (fun x : Fin n→Ω => fun i => f (x i)) := measurable_pi_lambda _ (fun i => mf.comp (measurable_pi_apply i))
+  have pi := Measure.pi_map_pi (μ:=fun _ : Fin n => μ) (f:=fun _ => f) (fun _ => mf.aemeasurable)
+  rw [← pi,Measure.map_map (measurable_sampleMk n) mT]
+  rfl
+
+/-- Coordinatewise prefix of any smaller deterministic length has the corresponding i.i.d. law. -/
+theorem prefix_preserving (μ : Measure Ω) [IsProbabilityMeasure μ] {u n : ℕ} (h : u≤n) :
+    MeasurePreserving (fun x : Fin n→Ω => fun i : Fin u => x (Fin.castLE h i))
+      (Measure.pi (fun _ : Fin n => μ)) (Measure.pi (fun _ : Fin u => μ)) := by
+  induction h with
+  | refl => exact MeasurePreserving.id _
+  | @step m h ih =>
+    have drop : MeasurePreserving (fun x : Fin (m+1)→Ω => fun i : Fin m => x i.castSucc)
+       (Measure.pi (fun _ : Fin (m+1) => μ)) (Measure.pi (fun _ : Fin m => μ)) := by
+      have mp := measurePreserving_piFinSuccAbove (fun _ : Fin (m+1) => μ) (Fin.last m)
+      have d := (measurePreserving_snd (μ := μ) (ν := Measure.pi (fun _ : Fin m => μ))).comp mp
+      change MeasurePreserving (fun x : Fin (m+1)→Ω => fun i : Fin m => x ((Fin.last m).succAbove i)) _ _ at d
+      simpa only [Fin.succAbove_last] using d
+    exact ih.comp drop
+
+/-- Extract a finite prefix on the good-count event. The empty sample is used outside that event. -/
+def prefixSample {n : ℕ} (u : ℕ) (x : Fin n→Ω) : RandomSample Ω :=
+  if h : u≤n then ⟨u,fun i => x (Fin.castLE h i)⟩ else ⟨0,Fin.elim0⟩
+
+lemma measurable_prefixSample {n : ℕ} (u : ℕ) : Measurable (@prefixSample Ω n u) := by
+  change Measurable (fun x : Fin n→Ω => prefixSample u x)
+  by_cases h : u≤n
+  · simpa only [prefixSample,dif_pos h,Function.comp_def] using (measurable_sampleMk u).comp
+      (measurable_pi_lambda _ (fun i => measurable_pi_apply (X:=fun _ : Fin n => Ω) (Fin.castLE h i)))
+  · simp only [prefixSample,dif_neg h]; exact measurable_const
+
+/-- The complete two-cloud loss decomposes into ordinary fixed-size product experiments. -/
+theorem lintegral_poisson_pair (μ : Measure Ω) (ν : Measure Λ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    (k : ℝ≥0) (F : RandomSample Ω×RandomSample Λ→ℝ≥0∞) (mF : Measurable F) :
+    (∫⁻ z, F z ∂(poissonSample k μ).prod (poissonSample k ν)) =
+      ∑' c : ℕ×ℕ, (poissonMeasure k {c.1}*poissonMeasure k {c.2})*
+        ∫⁻ z : (Fin c.1→Ω)×(Fin c.2→Λ), F (⟨c.1,z.1⟩,⟨c.2,z.2⟩)
+          ∂(Measure.pi (fun _ => μ)).prod (Measure.pi (fun _ => ν)) := by
+  unfold poissonSample
+  rw [Measure.prod_sum,lintegral_sum_measure]
+  apply tsum_congr
+  intro c
+  rw [Measure.prod_smul_left,Measure.prod_smul_right,lintegral_smul_measure,lintegral_smul_measure,
+    Measure.map_prod_map _ _ (measurable_sampleMk c.1) (measurable_sampleMk c.2),
+    lintegral_map mF ((measurable_sampleMk c.1).prodMap (measurable_sampleMk c.2))]
+  simp [smul_eq_mul,mul_assoc,Prod.map]
+
+/-- The good-event loss on actual prefixes of fixed i.i.d. samples is at most
+the loss of the whole Poisson experiment, for any nonnegative measurable loss. -/
+theorem prefix_good_event_loss (μ : Measure Ω) (ν : Measure Λ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    (k : ℝ≥0) (n m : ℕ) (F : RandomSample Ω×RandomSample Λ→ℝ≥0∞) (mF : Measurable F) :
+    let π := (poissonMeasure k).prod (poissonMeasure k)
+    let G := {c : ℕ×ℕ | c.1 ≤ n ∧ c.2 ≤ m}
+    (∫⁻ z : (Fin n→Ω)×(Fin m→Λ), ∫⁻ c in G, F (prefixSample c.1 z.1,prefixSample c.2 z.2) ∂π
+       ∂(Measure.pi (fun _ => μ)).prod (Measure.pi (fun _ => ν))) ≤
+      ∫⁻ z, F z ∂(poissonSample k μ).prod (poissonSample k ν) := by
+  intro π G
+  let P := (Measure.pi (fun _ : Fin n => μ)).prod (Measure.pi (fun _ : Fin m => ν))
+  let T (c : ℕ×ℕ) (z : (Fin n→Ω)×(Fin m→Λ)) := F (prefixSample c.1 z.1,prefixSample c.2 z.2)
+  have mT (c : ℕ×ℕ) : Measurable (T c) := mF.comp ((measurable_prefixSample c.1).prodMap (measurable_prefixSample c.2))
+  have pm (c : ℕ×ℕ) : π {c} = poissonMeasure k {c.1}*poissonMeasure k {c.2} := by
+    rcases c with ⟨a,b⟩; rw [← singleton_prod_singleton,Measure.prod_prod]
+  change (∫⁻ z, ∫⁻ c, T c z ∂π.restrict G ∂P) ≤ _
+  simp_rw [lintegral_countable' (μ:=π.restrict G)]
+  rw [lintegral_tsum (f:=fun c z => T c z*(π.restrict G) {c}) (fun c => ((mT c).mul measurable_const).aemeasurable), lintegral_poisson_pair μ ν k F mF]
+  apply ENNReal.tsum_le_tsum
+  intro c
+  rw [lintegral_mul_const _ (mT c),Measure.restrict_apply (measurableSet_singleton c)]
+  by_cases hc : c∈G
+  · have sub : {c}∩G={c} := inter_eq_left.mpr (singleton_subset_iff.mpr hc)
+    rw [sub,pm,mul_comm]
+    apply mul_le_mul_of_nonneg_left _ zero_le
+    let g (w : (Fin c.1→Ω)×(Fin c.2→Λ)) := F (⟨c.1,w.1⟩,⟨c.2,w.2⟩)
+    have mg : Measurable g := mF.comp ((measurable_sampleMk c.1).prodMap (measurable_sampleMk c.2))
+    have mp := (prefix_preserving μ hc.1).prod (prefix_preserving ν hc.2)
+    apply le_of_eq
+    simpa only [T,prefixSample,dif_pos hc.1,dif_pos hc.2,g,Prod.map] using mp.lintegral_comp mg
+  · have dis : {c}∩G=∅ := by ext a; simp [hc]
+    rw [dis,measure_empty,mul_zero]; exact zero_le
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory Set
+open scoped NNReal ENNReal
+
+/-- Reflected population, used to put the negative half-line on the positive radial domain. -/
+noncomputable def reflected (μ : Measure ℝ) : Measure ℝ := μ.map (fun t => -t)
+
+instance reflected_probability (μ : Measure ℝ) [IsProbabilityMeasure μ] : IsProbabilityMeasure (reflected μ) :=
+  Measure.isProbabilityMeasure_map measurable_neg.aemeasurable
+
+lemma reflected_moment (μ : Measure ℝ) (p : ℝ) :
+    (∫⁻ t, (ENNReal.ofReal |t|)^p ∂reflected μ) = ∫⁻ t, (ENNReal.ofReal |t|)^p ∂μ := by
+  rw [reflected,lintegral_map (f:=fun t : ℝ => (ENNReal.ofReal |t|)^p) (by fun_prop) measurable_neg]
+  simp
+
+lemma tail_eq_one_sub_cdf (μ : Measure ℝ) [IsProbabilityMeasure μ] (t : ℝ) :
+    μ.real (Ioi t)=1-μ.real (Iic t) := by
+  simpa only [compl_Iic] using probReal_compl_eq_one_sub (μ:=μ) (measurableSet_Iic (a:=t))
+
+/-- At Lebesgue-almost every threshold the reflected strict upper tail equals the
+original closed lower tail at its negative, even when the population has atoms. -/
+lemma reflected_tail_ae (μ : Measure ℝ) :
+    (fun y : ℝ => (reflected μ).real (Ioi y)) =ᵐ[volume] fun y => μ.real (Iic (-y)) := by
+  have eq := meas_le_ae_eq_meas_lt μ (volume : Measure ℝ) (fun t : ℝ => -t)
+  filter_upwards [eq] with y hy
+  rw [reflected,map_measureReal_apply measurable_neg measurableSet_Ioi]
+  have lhs : {t : ℝ | y≤ -t}=Iic (-y) := by ext t; simp only [mem_setOf_eq,mem_Iic]; constructor <;> intro h <;> linarith
+  have rhs : (fun t : ℝ => -t) ⁻¹' Ioi y = {t : ℝ | y < -t} := rfl
+  change μ {t : ℝ | y ≤ -t}=μ {t : ℝ | y < -t} at hy
+  rw [lhs] at hy
+  simp only [measureReal_def,rhs,hy]
+
+private lemma measurable_cdf_mass (μ : Measure ℝ) : Measurable (fun y : ℝ => μ.real (Iic y)) := by
+  have m : Measurable (fun y : ℝ => μ (Iic y)) := (show Monotone (fun y : ℝ => μ (Iic y)) from
+    fun _ _ h => measure_mono (Iic_subset_Iic.mpr h)).measurable
+  exact m.ennreal_toReal
+
+private lemma lintegral_split_reflect (f : ℝ→ℝ≥0∞) (mf : Measurable f) :
+    (∫⁻ y, f y)=(∫⁻ y in Ioi (0:ℝ), f y)+(∫⁻ y in Ioi (0:ℝ), f (-y)) := by
+  rw [← lintegral_add_compl f (measurableSet_Ioi (a:=(0:ℝ)))]
+  congr 1
+  rw [compl_Ioi]
+  have ae : Iio (0:ℝ) =ᵐ[volume] Iic 0 := Iio_ae_eq_Iic
+  rw [← Measure.restrict_congr_set ae,← lintegral_indicator measurableSet_Iio,← lintegral_indicator measurableSet_Ioi]
+  have e := (Measure.measurePreserving_neg (volume : Measure ℝ)).lintegral_comp (mf.indicator (measurableSet_Iio (a:=(0:ℝ))))
+  apply e.symm.trans
+  apply lintegral_congr
+  intro y
+  by_cases h : 0<y <;> simp [h,neg_lt_zero]
+
+private lemma population_one_positive (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    (hm : (∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂ν)<⊤) :
+    ENNReal.ofReal (diagonalPopulation μ ν) =
+      ∫⁻ y in Ioi (0:ℝ), ENNReal.ofReal (max (ν.real (Ioi y)-μ.real (Ioi y)) 0) := by
+  exact ofReal_integral_eq_lintegral_ofReal (diagonalPopulation_integrable μ ν hm) (ae_of_all _ (fun y => le_max_right _ _))
+
+/-- Exact reconstruction of the original one-dimensional Wasserstein-1 functional
+as the sum of the four population half-line terms, including all atomic laws. -/
+theorem transport_one_diag (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    (hμ : (∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂μ)<⊤)
+    (hν : (∫⁻ t, (ENNReal.ofReal |t|)^(2*(1:ℝ)) ∂ν)<⊤) :
+    OMA.S_arxiv_2610_12740.transportPower 1 μ ν =
+        (ENNReal.ofReal (diagonalPopulation μ ν)+ENNReal.ofReal (diagonalPopulation ν μ))+
+        (ENNReal.ofReal (diagonalPopulation (reflected μ) (reflected ν))+ENNReal.ofReal (diagonalPopulation (reflected ν) (reflected μ))) := by
+  have rμ := hμ; rw [← reflected_moment μ (2*(1:ℝ))] at rμ
+  have rν := hν; rw [← reflected_moment ν (2*(1:ℝ))] at rν
+  rw [TranLayer.transportPower_one_eq_cdf]
+  let f (y : ℝ) := ENNReal.ofReal |μ.real (Iic y)-ν.real (Iic y)|
+  have mf : Measurable f := ENNReal.measurable_ofReal.comp (((measurable_cdf_mass μ).sub (measurable_cdf_mass ν)).abs)
+  change (∫⁻ y, f y)=_
+  rw [lintegral_split_reflect f mf,population_one_positive μ ν hν,population_one_positive ν μ hμ,
+    population_one_positive (reflected μ) (reflected ν) rν,population_one_positive (reflected ν) (reflected μ) rμ]
+  have pair (x y : ℝ) : ENNReal.ofReal |x-y|=ENNReal.ofReal (max (x-y) 0)+ENNReal.ofReal (max (y-x) 0) := by
+    rw [← ENNReal.ofReal_add (le_max_right _ _) (le_max_right _ _)]
+    congr 1
+    rcases le_total x y with h|h
+    · rw [abs_of_nonpos (sub_nonpos.mpr h),max_eq_right (sub_nonpos.mpr h),max_eq_left (sub_nonneg.mpr h)]; ring
+    · rw [abs_of_nonneg (sub_nonneg.mpr h),max_eq_left (sub_nonneg.mpr h),max_eq_right (sub_nonpos.mpr h)]; ring
+  have mh (a b : Measure ℝ) : Measurable (fun y => ENNReal.ofReal (max (a.real (Ioi y)-b.real (Ioi y)) 0)) :=
+    ENNReal.measurable_ofReal.comp ((((measurable_tail a).ennreal_toReal).sub ((measurable_tail b).ennreal_toReal)).max measurable_const)
+  rw [← lintegral_add_left (mh ν μ),← lintegral_add_left (mh (reflected ν) (reflected μ))]
+  congr 1
+  · apply lintegral_congr
+    intro y
+    dsimp only [f]
+    rw [tail_eq_one_sub_cdf ν y,tail_eq_one_sub_cdf μ y]
+    rw [show 1-ν.real (Iic y)-(1-μ.real (Iic y))=μ.real (Iic y)-ν.real (Iic y) by ring,
+      show 1-μ.real (Iic y)-(1-ν.real (Iic y))=ν.real (Iic y)-μ.real (Iic y) by ring]
+    exact pair _ _
+  · apply lintegral_congr_ae
+    filter_upwards [ae_restrict_of_ae (s:=Ioi (0:ℝ)) (reflected_tail_ae μ),ae_restrict_of_ae (s:=Ioi (0:ℝ)) (reflected_tail_ae ν)] with y hy hz
+    dsimp only [f] at hy hz ⊢
+    rw [hy,hz,add_comm]
+    exact pair _ _
+
+end CriticalSliced.Sampling
