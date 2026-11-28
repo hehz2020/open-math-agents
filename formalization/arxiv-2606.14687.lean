@@ -2470,3 +2470,93 @@ theorem hermitian_realification_cyclic (n k : ℕ) [Nonempty (Fin n)] (r : Fin k
     ((r.sum_comp (fun u => g u • gaussianCoefficient u)).trans hg)
 
 end SpikePhase.Cov
+
+namespace SpikePhase
+open Matrix
+variable {ι : Type*} [Fintype ι] [DecidableEq ι]
+
+/-- A commuting orthogonal complex structure converts overlap with either seed
+into overlap with v in the very same real eigenspace. -/
+theorem rotate_to_signal (W J : Matrix ι ι ℝ) (a : ℝ) (z v : ι → ℝ)
+    (comm : J*W=W*J) (skew : J.transpose = -J) (orth : J.transpose*J=1)
+    (eig : W.mulVec z=a • z) (unit : z ⬝ᵥ z=1)
+    (hit : z ⬝ᵥ v ≠ 0 ∨ z ⬝ᵥ J.mulVec v ≠ 0) :
+    ∃ y, W.mulVec y=a • y ∧ y ⬝ᵥ y=1 ∧ v ⬝ᵥ y ≠ 0 := by
+  rcases hit with h|h
+  · exact ⟨z,eig,unit,by rwa [dotProduct_comm]⟩
+  refine ⟨J.mulVec z,?_,?_,?_⟩
+  · rw [mulVec_mulVec,← comm,← mulVec_mulVec,eig,mulVec_smul]
+  · rw [← Matrix.dotProduct_transpose_mulVec J z (J.mulVec z),mulVec_mulVec,orth,one_mulVec,unit]
+  · have e := Matrix.dotProduct_transpose_mulVec J v z
+    rw [skew,neg_mulVec,dotProduct_neg] at e
+    intro hz
+    rw [hz] at e
+    exact h (by linarith)
+end SpikePhase
+
+namespace SpikePhase
+open Matrix
+variable {ι : Type*} [Fintype ι] [DecidableEq ι]
+
+/-- Joint cyclicity before the spike forces the phase coordinate of every
+leading unit eigenvector after the spike to vanish. -/
+theorem joint_cyclic_phase_zero (W J : Matrix ι ι ℝ) (a b θ : ℝ)
+    (z u v : ι → ℝ) (power : ι → ℕ) (seed : ι → ι → ℝ)
+    (seeds : ∀ j, seed j = v ∨ seed j = J.mulVec v)
+    (full : (Matrix.of fun i j => ((W^power j).mulVec (seed j)) i).det ≠ 0)
+    (sym : W.transpose = W) (comm : J*W=W*J) (skew : J.transpose = -J)
+    (orth : J.transpose*J=1) (positive : 0 < θ)
+    (ez : W.mulVec z=a • z) (hz : z ⬝ᵥ z=1) (hu : u ⬝ᵥ u=1)
+    (eu : (θ • vecMulVec v v + W).mulVec u=b • u)
+    (maxz : ∀ x, x ⬝ᵥ W.mulVec x ≤ a*(x ⬝ᵥ x))
+    (maxu : ∀ x, x ⬝ᵥ (θ • vecMulVec v v + W).mulVec x ≤ b*(x ⬝ᵥ x)) :
+    a < b ∧ v ⬝ᵥ u ≠ 0 ∧ u ⬝ᵥ J.mulVec v = 0 := by
+  have nz : z ≠ 0 := by rintro rfl; simp at hz
+  obtain ⟨j,hj⟩ := eigenvector_hits_seed W sym power seed full z nz a ez
+  have hits : z ⬝ᵥ v ≠ 0 ∨ z ⬝ᵥ J.mulVec v ≠ 0 := by
+    rcases seeds j with h|h
+    · exact Or.inl (h ▸ hj)
+    · exact Or.inr (h ▸ hj)
+  obtain ⟨y,ey,hy,ov⟩ := rotate_to_signal W J a z v comm skew orth ez hz hits
+  obtain ⟨gap,overlap⟩ := spiked_top_overlap W v y u θ a b positive hy hu ov ey eu maxz maxu
+  exact ⟨gap,overlap,phase_coordinate_zero J W skew sym comm positive.ne' v u overlap eu⟩
+
+end SpikePhase
+namespace SpikePhase.Cov
+open Matrix MeasureTheory ProbabilityTheory
+
+private theorem coefficient_commutes {ι : Type*} [Fintype ι] [DecidableEq ι]
+    (u : Directions ι) : phase * gaussianCoefficient u = gaussianCoefficient u * phase := by
+  cases u with
+  | inl q => simp [gaussianCoefficient,coefficient,realEdge,phase,fromBlocks_multiply]
+  | inr q => simp [gaussianCoefficient,coefficient,imagEdge,phase,fromBlocks_multiply]
+
+/-- In the actual realified noise ensemble every leading unit spike eigenvector
+has zero phase coordinate almost surely, simultaneously for all positive spike strengths. -/
+theorem gaussian_phase_vanishes (n k : ℕ) [Nonempty (Fin n)] (r : Fin k ≃ Directions (Fin n)) :
+    let e : Fin n → ℝ := fun i => if i.val=0 then 1 else 0
+    let v : Fin n ⊕ Fin n → ℝ := Sum.elim e 0
+    ∀ᵐ x ∂Measure.pi (fun _ : Fin k => gaussianReal 0 1),
+      let W := ∑ j, x j • gaussianCoefficient (r j)
+      ∀ (a b θ : ℝ) (z u : Fin n ⊕ Fin n → ℝ), 0 < θ →
+        W.mulVec z=a • z → z ⬝ᵥ z=1 → u ⬝ᵥ u=1 →
+        (θ • vecMulVec v v + W).mulVec u=b • u →
+        (∀ y, y ⬝ᵥ W.mulVec y ≤ a*(y ⬝ᵥ y)) →
+        (∀ y, y ⬝ᵥ (θ • vecMulVec v v + W).mulVec y ≤ b*(y ⬝ᵥ y)) →
+        a < b ∧ v ⬝ᵥ u ≠ 0 ∧ u ⬝ᵥ phase.mulVec v=0 := by
+  dsimp only
+  filter_upwards [hermitian_realification_cyclic n k r] with x full
+  intro a b θ z u pos ez hz hu eu maxz maxu
+  apply joint_cyclic_phase_zero _ _ _ _ _ z u _ pathPower pairedSeed _ full _ _ phase_skew _ pos ez hz hu eu maxz maxu
+  · intro j
+    cases j with
+    | inl j => exact Or.inl rfl
+    | inr j =>
+      right
+      ext (i|i) <;> simp [pairedSeed,phase,fromBlocks_mulVec,Function.comp_def]
+      change 0 = ((-1 : Matrix (Fin n) (Fin n) ℝ).mulVec 0) i
+      simp
+  · simp only [transpose_sum,transpose_smul,(coefficient_symmetric _).eq]
+  · simp only [Matrix.mul_sum,Matrix.sum_mul,Matrix.mul_smul,Matrix.smul_mul,coefficient_commutes]
+  · simp [phase,fromBlocks_transpose,fromBlocks_multiply,fromBlocks_one]
+end SpikePhase.Cov
