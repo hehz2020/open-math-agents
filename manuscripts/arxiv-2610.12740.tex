@@ -1,0 +1,187 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[letterpaper,top=0.85in,bottom=0.83in,left=0.90in,right=0.90in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=black,urlcolor=blue!45!black]{hyperref}
+\setlength{\parskip}{0.24em}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{2em}
+\setcounter{secnumdepth}{1}
+\raggedbottom
+\begin{document}
+\hypersetup{pdftitle={The critical minimax rate for powered sliced Wasserstein functionals},pdfauthor={Hengzhi He; prepared with Codex},pdfsubject={Working mathematical note}}
+\begin{center}{\LARGE\bfseries The critical minimax rate for powered sliced Wasserstein functionals\par}\vspace{0.7em}
+Hengzhi He \quad $\cdot$ \quad Working note prepared with Codex\\[0.3em]
+{\small November 27, 2026}\end{center}
+Let $p\ge1$, $d\ge1$, and let $\sigma$ denote uniform probability on the unit sphere. For $b>0$, consider the class of probability laws on $\mathbb R^d$ introduced by Binh Thuan Tran in \href{https://arxiv.org/abs/2610.12740}{arXiv:2610.12740}, defined by
+\[
+ \mathcal K_{p,2p}(b)=
+ \left\{\mu:\int\left(\int|\langle\theta,x\rangle|^{2p}\,d\mu(x)\right)^{1/2}
+ \,d\sigma(\theta)\le b\right\}.
+\]
+Write $P_\theta$ for the law of $\langle \theta,X\rangle$ when $X\sim P$ and $\mathrm{SW}_p^p(P,Q)=\int W_p^p(P_\theta,Q_\theta)\,d\sigma(\theta)$, where $W_p$ is the one-dimensional $p$-Wasserstein distance. For two independent samples of sizes $n,m$, write $N=\min(n,m)$ and let $R^*$ be the minimax expected absolute error for estimating $\mathrm{SW}_p^p(\mu,\nu)$ on this class. Tran's Proposition 3.4 gives a lower bound of order $b(\log N)^{1/4}/\sqrt N$ and plug-in risk of order $b\sqrt{\log N/N}$.
+
+\paragraph{Theorem.} For each fixed $p\ge1$ and $b>0$, as $N\to\infty$ the minimax risk satisfies
+\[
+ R^* \asymp_p b\sqrt{\frac{\log N}{N\log\log N}}
+\]
+with constants independent of the ambient dimension. We prove the lower bound by moment matching and the upper bound by directly estimating the positive parts in a representation of the transport cost.
+
+\section{Lower bound}
+For all sufficiently large $N$,
+\[
+ R^*\ge c_p b\sqrt{\frac{\log N}{N\log\log N}}.
+\]
+
+
+\paragraph{Construction.}
+Write $\kappa=\int|\theta_1|^p\,d\sigma(\theta)$. For distributions on the first coordinate axis, the moment constraint is $\kappa (\mathbb E |X_1|^{2p})^{1/2}\le b$, and the powered sliced distance is $\kappa W_p^p$ on that axis. Fix the law $Q$ of the larger sample. Set
+\[
+ L=\left\lfloor\frac{\log N}{4p\log 4}\right\rfloor,\qquad
+ K=2\lceil4\log(L+2)\rceil,\qquad
+ D^p=\frac{b}{2^p\kappa\sqrt L}.
+\]
+For $j=1,\ldots,L$, assign total mass $\omega_j=4^{-2pj}$ to the pair $(D4^j,2D4^j)$.
+The remaining mass is at zero. The two masses in block $j$ are equal under $Q$ and equal to
+$\omega_j/2\pm\delta_j u_j$ under $P_u$, where
+\[
+ |u_j|\le1,\qquad \delta_j=\tfrac1{16}\sqrt{K\omega_j/(2N)}.
+\]
+Since $\omega_j\ge N^{-1/2}$, all masses are nonnegative for large $N$. The moment bound follows from
+$\sum_j\omega_j(2D4^j)^{2p}=2^{2p}D^{2p}L$.
+The quantile coupling transports exactly $\delta_j|u_j|$ across interval $j$ and never crosses between blocks, since corresponding blocks have identical mass. Thus
+\[
+ T(u)=\mathrm{SW}_p^p(P_u,Q)=A\sum_{j=1}^L|u_j|,
+ \qquad A=\frac{b}{16\,2^p}\sqrt{\frac K{2NL}}.
+\]
+
+\paragraph{Matching moments.}
+There exist probability measures $\nu_0,\nu_1$ on $[-1,1]$ matching their moments of orders $0,\ldots,K$ with $\int |u|\,d(\nu_1-\nu_0)\ge c/K$. This is the moment-matching lemma of Cai and Low (2011, Lemma 1). In particular, duality in best uniform polynomial approximation gives gap twice the degree-$K$ approximation error for $|u|$, which is bounded below by $c/K$ by Bernstein's theorem.
+Under prior $i$ take the $u_j$ independently with law $\nu_i$. The separation between prior means of $T$ is
+$\Delta\ge cAL/K$, and each prior variance is at most $A^2L$. Chebyshev's inequality gives
+$\Pr_i(|T-\mathbb E_iT|>\Delta/4)\le C K^2/L=o(1)$.
+
+\paragraph{Indistinguishability.}
+First take $\operatorname{Poi}(2N)$ observations from $P_u$. Within one block, let $P_0^j$ be the balanced product-Poisson law and $H_u$ the likelihood ratio for parameter $u$ relative to $P_0^j$. The Poisson generating function gives
+\[
+ \mathbb E_{P_0^j} H_u H_v
+ =\exp(huv),\qquad h=4(2N)\delta_j^2/\omega_j=K/64.
+\]
+Expanding the exponential, the squared $L^2(P_0^j)$ norm of the difference between the two mixture densities is
+\[
+ \sum_{r>K}\frac{h^r}{r!}
+ \left(\int u^r\,d(\nu_1-\nu_0)(u)\right)^2
+ \le 4\sum_{r>K}\frac{h^r}{r!}
+ \le 8(e/64)^K .
+\]
+The last bound follows from $r!\ge(r/e)^r$ and geometric summation. Independent priors and Poisson splitting yield a product law, so the total variation distance between the full mixture observations is at most $L\sqrt{2}(e/64)^{K/2}=o(1)$. To return to fixed sample size, randomly order the Poisson sample, keep the first $N$ if possible, and produce a fixed common fallback if it is too short. Its output law for each prior differs from the fixed-size mixture by at most $\Pr(\operatorname{Poi}(2N)<N)$. Hence the fixed-size mixture distance is also $o(1)$. The observations from the fixed law $Q$ have identical distribution in both experiments.
+
+\paragraph{Testing argument.}
+Threshold any estimator halfway between the two prior means. A testing error when the target lies within $\Delta/4$ of its prior mean requires absolute estimation error at least $\Delta/4$. The sum of testing errors is at least one minus the data total variation, and the sum of target concentration failure probabilities tends to zero. The worst-case estimation risk is therefore at least $(1-o(1))\Delta/8$. Substituting $A,L,K$ gives the stated bound. The argument makes no assumption about efficiency or the choice of estimator.
+
+\section{Upper bound}
+Here is an upper bound for each fixed $p>1$, uniform in dimension, using Poissonization and a positive-part estimator. Constants denoted by $C$ in the scalar Fourier estimates are absolute; those in the transport estimates may depend on $p$. We use $k=N/2$ for the mean sample size from each law, $K=\max(1,\log\log(k+e^e))$, and $0<\eta<1/16$ to be chosen sufficiently small. It is enough to treat large $k$.
+
+\paragraph{A local positive-part estimator.}
+Given independent counts $A\sim\mathrm{Poi}(ka)$ and $B\sim\mathrm{Poi}(kc)$, let $S=A+B$, $s=k(a+c)$, and $T_u=k\sqrt{\eta K/(u+K)}$. Put $Z(t)=(1+it/k)^A(1-it/k)^B$, and define
+\[
+ G(A,B)=\frac{B-A}{2k}+\frac1\pi\int_0^{T_S}\frac{1-\operatorname{Re}Z(t)}{t^2}\,dt,
+ \qquad H(A,B)=\phi\bigl(A/(B+K)\bigr)G(A,B),
+\]
+where $\phi$ is one on $[0,2]$, zero on $[3,\infty)$ and linear in between. We claim that for constants depending on $\eta$ in multiplicative prefactors only,
+\begin{align*}
+ |\mathbb EH-(c-a)_+|&\le C_\eta\left(\sqrt{c/(kK)}+e^{C\eta K}/k\right),\\
+ |\Delta_A H|+|\Delta_B H|&\le C_\eta e^{C\eta K}/k,\qquad
+ \Delta_A H=0\quad\hbox{if }A\ge3(B+K).
+\end{align*}
+Here $\Delta$ adds one count. We give the details because the one-sided support property controls the transport variance.
+
+First replace $T_S$ by deterministic $T_s$. Independence and the Poisson generating function give $\mathbb EZ(t)=\exp(it(a-c))$. The cosine formula for absolute value shows the bias relative to $(c-a)_+$ is bounded by $2/(\pi T_s)$. Restoring $T_S$ changes the integral in absolute mean by at most $C_\eta e^{C\eta K}/k$. Indeed, on the interval between the cutoffs the absolute integrand numerator is bounded by
+\[
+  1+e^{\eta K/2}+\exp\{S\eta K/[2(s+K)]\}.
+\]
+The second moment of this bound is at most $C e^{C\eta K}$ by the Poisson moment generating function and $s(e^{\eta K/(s+K)}-1)\le C\eta K$. Also $|1/T_S-1/T_s|=|\sqrt{S+K}-\sqrt{s+K}|/(k\sqrt{\eta K})$, and the second moment of the numerator is at most $s/(s+K)$. Cauchy--Schwarz gives the assertion.
+
+Two deterministic Fourier estimates used below follow by writing $v=\arctan(t/k)$, $V=\arctan(T_S/k)$, $D=B-A$. Then
+\[
+ k\int_0^{T_S}\frac{1-\operatorname{Re}Z(t)}{t^2}\,dt
+ =\int_0^V\frac{1-(\sec v)^S\cos(Dv)}{\sin^2v}\,dv.
+\]
+On $0\le v\le V$, $1/\sin^2v-1/v^2$ is bounded. The function
+$h(v)=((\sec v)^S-1)/\sin^2v$ is nonnegative increasing, by the nonnegative power series of $((1-z)^{-S/2}-1)/z$ at $z=\sin^2v$. We have $h(V)\le C S e^{C\eta K}$, since $S V^2\le\eta K$. Thus comparison with $\int_0^\infty(1-\cos(Dv))dv/v^2=\pi|D|/2$ gives
+\[
+ |G(A,B)|\le C_\eta e^{C\eta K}(S+K)/k.
+\]
+When $|D|\ge S/3$ and $D\ne0$, integration by parts gives $|\int_0^Vh(v)\cos(Dv)dv|\le 2h(V)/|D|$. The discarded tail is at most $2/V$. Consequently
+\[
+ |G(A,B)-(D/k)_+|\le C_\eta\{1/T_S+ e^{C\eta K}/k\}
+ \quad (|D|\ge S/3,\ D\ne0).
+\]
+For the cutoff comparisons use $1/(kV)\asymp1/T_S$.
+
+If $ka\le16(kc+K)$, the untapered bias bound has the required order. Where the taper changes $G$ we have $A>2(B+K)$, so $D<0$ and $|D|\ge S/3$. The preceding sign-separated bound and Jensen's inequality for $1/T_S$ give the same bound for the change in expectation. In the complementary regime $ka>16(kc+K)$ the target is zero. The event $A<3(B+K)$ has probability at most $C e^{-c_0ka}$ for an absolute $c_0>0$: for instance its intersection with $A\ge ka/2$ implies $B>ka/6-K>5ka/48$, while $kc<ka/16$. Standard Poisson tail bounds yield the result. Using the crude deterministic bound and Cauchy--Schwarz on this event gives $\mathbb E|H|\le C_\eta e^{C\eta K}/k$.
+
+For an add-one change in $G$ at fixed cutoff $T_S$, the nonlinear term changes, up to sign and a factor $1/(\pi k)$, by
+\[
+ \int_0^V (\sec v)^S\frac{v}{\sin v\cos v}\frac{\sin(Dv)}{v}\,dv .
+\]
+The prefactor multiplying $\sin(Dv)/v$ is increasing and bounded by $C e^{\eta K/2}$. Boundedness of all partial sine integrals and integration by parts bound the display by $C e^{\eta K/2}$. Changing the cutoff after the addition contributes at most $C_\eta e^{C\eta K}/k$ since $|1/T_{S+1}-1/T_S|\le C_\eta/k$ and the amplitude over this interval is bounded by $C e^{C\eta K}$. When the taper changes its increment is at most $C/(B+K)$ and $S+K\le C(B+K)$, including an endpoint crossing. The crude bound on $G$ finishes the proof of the local estimates.
+
+\paragraph{Removing tail leakage.}
+For implementation, use $H'(A,B)=\mathbf1_{B>0}H(A,B)$. When the omitted event $B=0$ has nonzero taper, $A<3K$, so the extra bias is at most $C_\eta K e^{C\eta K}/k$. Conversely, when $H'$ is nonzero, $A<3(B+K)$. The crude Fourier bound and
+$\mathbb E[(B+K)\mathbf1_{B>0}]\le(1+K)kc$ give
+\[
+ |\mathbb E H'-(c-a)_+|\le C_\eta\min\left\{
+ \sqrt{c/(kK)}+K e^{C\eta K}/k,\; K e^{C\eta K} c\right\}.
+\]
+All add-one changes are bounded by $C_\eta K e^{C\eta K}/k$, including the $B=0$ to $B=1$ change, for which the active gate requires $A<3(K+1)$. Moreover $\Delta_AH'=0$ unless both $B>0$ and $A<3(B+K)$.
+
+\paragraph{Transport identity and integrated bias.}
+For real laws of finite $2p$-th moment, write their CDFs as $F_P,F_Q$. The monotone quantile coupling gives
+\[
+ W_p^p(P,Q)=p(p-1)\iint_{x<y}(y-x)^{p-2}
+ \big[(F_P(x)-F_Q(y))_++(F_Q(x)-F_P(y))_+\big]dx\,dy.
+\]
+In fact, the first hinge is $\Pr(X\le x,\,Y>y)$ under this coupling; integrating over $X\le x<y<Y$ gives $(Y-X)_+^p$ and the other hinge gives its reflection. Split each integral into $x+y\ge0$ and $x+y<0$. On the first domain, $y>0$ and $-y\le x<y$. The first hinge equals $(c(y)-a(x))_+$ for upper tails $c(y)=Q((y,\infty))$, $a(x)=P((x,\infty))$. After reflecting both observations and replacing $(x,y)$ by $(-y,-x)$ on the second domain, interchanging the laws gives the same form, except at countably many atomic thresholds, negligible in the integral.
+
+Replace each hinge by $H'(A_x,B_y)$ computed from two independent Poisson point samples of mean $k$. This estimator requires no moment scale for tuning. It has finite integrals samplewise, since a nonzero hinge requires $y$ below the positive maximum of the outer sample, and $-y\le x<y$. For the risk calculation set $J=(\mathbb E_P|X|^{2p}+\mathbb E_Q|Y|^{2p})^{1/2}$, and assume $J>0$, the zero case being immediate. Write $r_0=J^{1/p}$ and $R=r_0 k^{1/(2p)}$. Integrating in $x$ contributes the factor $(2y)^{p-1}/(p-1)$. For the square-root bias term use
+\[
+ \int_0^{R} y^{p-1}\sqrt{c(y)}\,dy
+ \le C_p J+
+ \sqrt{\log(R/r_0)}
+ \left(\int_{r_0}^{R}y^{2p-1}c(y)dy\right)^{1/2}
+ \le C_p J\sqrt{\log k}.
+\]
+Integration of $K e^{C\eta K}/k$ on this range with weight $y^{p-1}$ costs $C_p J K e^{C\eta K}/\sqrt k$. Above $R$ use $\int_R^\infty y^{p-1}c(y)dy\le C_p J^2/R^p$, giving the same error order after the factor $K e^{C\eta K}$. Thus each integrated bias is bounded by
+\[
+ C_{p,\eta}J\left(\sqrt{\frac{\log k}{kK}}+
+ \frac{K e^{C\eta K}}{\sqrt k}\right).
+\]
+Interchanging integration and expectation is legitimate since $|H'|\le C_\eta e^{C\eta K}(B_y+K)\mathbf1_{B_y>0}/k$ and the expected bound is integrable against $y^{p-1}dy$.
+
+\paragraph{Variance by empirical ranks.}
+Let $C_k=C_\eta K e^{C\eta K}/k$. In one of the integrals above, adding a point of value $z$ to the outer ($B$) sample only affects $0\le y<z_+$, $-y\le x<y$. Its absolute effect is bounded by $C_p C_k z_+^p$. Upon adding $z$ to the inner ($A$) sample, give all points independent continuous tie-breaker marks, and let $r$ be the number of existing $A$ points ranked above $z$ by value and tie-breaker. Only $x<z$ is affected, whence $A_x\ge r$ wherever there is a change. A change also requires $B_y>0$ and $A_x<3(B_y+K)$. For $r\ge6(K+2)$ define $Y(r)$ as the positive part of the $\lfloor r/6\rfloor$th largest outer observation, assigning zero when this order statistic does not exist. For smaller ranks take the positive part of the outer sample maximum, assigning zero to an empty sample. A change requires $y\le Y(r)$. Integration over $-y\le x<y\le Y(r)$ therefore bounds its magnitude by $C_p C_k Y(r)^p$.
+
+Conditional on the number $M$ of existing $A$ points, $r$ is uniform on $0,\ldots,M$ after averaging over the data, continuous marks, and the independent added observation of law $A$. The outer sample is independent. The maximum occurs at most $C(K+1)$ extra times, and each other order statistic at most six times. Thus, since $(\max_i Y_{i,+})^{2p}\le\sum_iY_{i,+}^{2p}$,
+\[
+ \mathbb EY(r)^{2p}
+ \le C(K+1)\mathbb E\frac1{M+1}\,\mathbb E\sum_{i\in B}Y_{i,+}^{2p}
+ \le C(K+1)\mathbb E_Q|Y|^{2p}.
+\]
+Here $M\sim\mathrm{Poi}(k)$ with $\mathbb E[1/(M+1)]\le1/k$. The Poisson Poincar\'e inequality bounds the variance from both samples by $C_{p,\eta} J^2 K^3e^{C\eta K}/k$. Squared integrability for applying that inequality follows from the gate bound and $B_y\ge1$ on its support: the integrated estimator is bounded by a deterministic multiple of $\sum_{i\in B}Y_{i,+}^p$, which has finite second moment. The sum of all four integrals has a variance bound of the same order by Cauchy--Schwarz. Choose the fixed absolute constant $\eta$ small enough that every lower-order remainder, including $K^{3/2} e^{C\eta K}$, is $O(\sqrt{\log k/K})$. The one-dimensional expected absolute error is at most $C_pJ\sqrt{\log k/(kK)}$.
+
+\paragraph{Original data and uniformity in dimension.}
+Apply this same scale-free estimator to every projection and integrate over the sphere, using the same Poisson subsample sizes and observations throughout. For $J_\theta=(M_{P,2p}(\theta)+M_{Q,2p}(\theta))^{1/2}$, the triangle inequality and the defining class imply $\int J_\theta\,d\sigma\le2b$. Thus the expected absolute error is bounded by $C_p b\sqrt{\log k/(kK)}$, with a constant independent of $d$. Finally simulate independent counts of mean $k=N/2$ and take that many observations from each original sample if available. On overflow, return zero, increasing the expected loss by at most $2^p b\,O(e^{-cN})$, since $\mathrm{SW}_p^p\le2^pb$. Averaging over the auxiliary counts derandomizes the estimator by convexity of absolute loss. We obtain
+\[
+ R^*_{n,m}\big(\mathcal K_{p,2p}(b)\big)\asymp_p b\sqrt{\frac{\log N}{N\log\log N}}\qquad(N\longrightarrow\infty)
+\]
+for every $p>1$, uniformly in dimension. This establishes a $\sqrt{\log\log N}$ improvement over the ordinary empirical plug-in estimator in worst-case risk.
+
+\paragraph{The endpoint $p=1$.}
+Use the same scalar estimator $H'$ on each half-axis with both thresholds equal, integrate in the positive threshold $y$, and interchange the two laws to estimate the other hinge. Reflect both laws for the negative half-axis. The sum targets $W_1(P,Q)=\int_{\mathbb R}|F_P-F_Q|$. The integrated-bias proof above applies verbatim with weight $y^{p-1}=1$ and $J^2=\mathbb E_P X^2+\mathbb E_Q Y^2$. With $C_k=C_\eta K e^{C\eta K}/k$, one added observation $z$ changes a single integral on a half-axis by at most $C_k|z|$, since the same threshold indexes both counts. The four integrals together have Poisson variance at most $Ck C_k^2 J^2$. The dimension averaging and fixed-sample coupling above apply with $p=1$. Thus the same rate holds uniformly in dimension at this endpoint. For every fixed $p\ge1$ the worst-case risk of the empirical plug-in estimator exceeds the minimax rate by a factor of order $\sqrt{\log\log N}$.
+
+\paragraph{Sources.} Binh Thuan Tran, \emph{Minimax Rates for Estimating Powered Sliced Wasserstein Functionals} (2026). Proposition 3.4 gives the critical worst-case plug-in rate and the earlier minimax lower bound. \href{https://arxiv.org/abs/2610.12740}{arXiv:2610.12740}.
+
+T. Tony Cai and Mark G. Low, \emph{Testing composite hypotheses, Hermite polynomials and optimal estimation of a nonsmooth functional}, Annals of Statistics 39 (2011), 1012--1041. Lemma 1 gives the moment-matching priors. \href{https://doi.org/10.1214/10-AOS849}{doi:10.1214/10-AOS849}.
+
+\end{document}
