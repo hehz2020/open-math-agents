@@ -4663,3 +4663,183 @@ theorem secantAmplitude_bound (S : ℕ) {x : ℝ} (hx : 0<x) (hx1 : x≤1) :
   apply (div_le_iff₀ (by linarith : 0<1+x)).mpr
   nlinarith [mul_nonneg (show 0≤(S:ℝ)*x⁻¹^S by positivity) hx.le]
 end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory Set
+
+/-- A monotone weight costs at most twice its endpoint value times a
+uniform bound on the primitive of the oscillatory integrand. -/
+private theorem increasing_weight_integral {V M : ℝ} (hV : 0≤V) (hM : 0≤M)
+    (w w' g g' : ℝ → ℝ) (hw : 0≤w 0) (hg : g 0=0)
+    (dw : ∀ x ∈ uIcc 0 V, HasDerivAt w (w' x) x)
+    (dg : ∀ x ∈ uIcc 0 V, HasDerivAt g (g' x) x)
+    (pos : ∀ x ∈ uIcc 0 V, 0≤w' x) (bound : ∀ x ∈ uIcc 0 V, |g x|≤M)
+    (iw : IntervalIntegrable w' volume 0 V) (ig : IntervalIntegrable g' volume 0 V) :
+    |∫ x in (0:ℝ)..V, w x*g' x| ≤ 2*M*w V := by
+  have eq := intervalIntegral.integral_mul_deriv_eq_deriv_mul dw dg iw ig
+  have fg := intervalIntegral.integral_eq_sub_of_hasDerivAt dw iw
+  have right : V ∈ uIcc 0 V := right_mem_uIcc
+  have val : 0≤w V := by
+    have h := intervalIntegral.integral_nonneg (μ:=volume) hV (fun x hx => pos x (by rwa [uIcc_of_le hV]))
+    rw [fg] at h; linarith
+  have rest : |∫ x in (0:ℝ)..V, w' x*g x| ≤ (w V-w 0)*M := by
+    have e := intervalIntegral.norm_integral_le_of_norm_le (μ:=volume) (a:=0) (b:=V) hV (f:=fun x => w' x*g x)
+      (g:=fun x => w' x*M) (by
+        apply Filter.Eventually.of_forall
+        intro x hx
+        have m : x ∈ uIcc 0 V := by rw [uIcc_of_le hV]; exact ⟨hx.1.le,hx.2⟩
+        simp only [Real.norm_eq_abs,abs_mul,abs_of_nonneg (pos x m)]
+        exact mul_le_mul_of_nonneg_left (bound x m) (pos x m)) (iw.mul_const _)
+    simpa [intervalIntegral.integral_mul_const,Real.norm_eq_abs,fg] using e
+  rw [eq,hg,mul_zero,sub_zero]
+  apply (abs_sub _ _).trans
+  rw [abs_mul,abs_of_nonneg val]
+  nlinarith only [rest,mul_le_mul_of_nonneg_left (bound V right) val,mul_nonneg hw hM]
+
+/-- The fixed-cutoff add-one sine term stays bounded independently of its
+frequency for a nonnegative, increasing smooth prefactor. -/
+theorem weighted_sine_integral {V D : ℝ} (hV : 0≤V) (hD : 0<D)
+    (w w' : ℝ → ℝ) (hw : 0≤w 0)
+    (dw : ∀ x ∈ uIcc 0 V, HasDerivAt w (w' x) x)
+    (pos : ∀ x ∈ uIcc 0 V, 0≤w' x) (iw : IntervalIntegrable w' volume 0 V) :
+    |∫ x in (0:ℝ)..V, w x*(D*Real.sinc (D*x))| ≤ 8*w V := by
+  let F := fun u : ℝ => ∫ t in (0:ℝ)..u, Real.sinc t
+  have diff (u : ℝ) : HasDerivAt F (Real.sinc u) u :=
+    intervalIntegral.integral_hasDerivAt_right (Real.continuous_sinc.intervalIntegrable _ _)
+      Real.continuous_sinc.aestronglyMeasurable.stronglyMeasurableAtFilter Real.continuous_sinc.continuousAt
+  apply (increasing_weight_integral hV (by norm_num : 0≤(4:ℝ)) w w' (fun x => F (D*x))
+    (fun x => D*Real.sinc (D*x)) hw (by simp [F]) dw _ pos _ iw _).trans_eq
+  · ring
+  · intro x _
+    convert! (diff (D*x)).comp x ((hasDerivAt_id x).const_mul D) using 1 <;> simp [mul_comm]
+  · intro x hx
+    rw [uIcc_of_le hV] at hx
+    exact partial_sine_integral _ (mul_nonneg hD.le hx.1)
+  · apply Continuous.intervalIntegrable
+    fun_prop
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory Set
+
+/-- Oscillation suppresses the integral of an increasing amplitude by the
+inverse frequency, with only the terminal value entering the bound. -/
+theorem oscillatory_amplitude {V D : ℝ} (hV : 0≤V) (hD : D≠0)
+    (w w' : ℝ → ℝ) (start : 0≤w 0)
+    (dw : ∀ x ∈ uIcc 0 V, HasDerivAt w (w' x) x)
+    (positive : ∀ x ∈ uIcc 0 V, 0≤w' x)
+    (intw : IntervalIntegrable w' volume 0 V) :
+    |∫ x in (0:ℝ)..V, w x*Real.cos (D*x)| ≤ 2*w V/|D| := by
+  let g := fun x : ℝ => Real.sin (D*x)/D
+  have dg (x : ℝ) : HasDerivAt g (Real.cos (D*x)) x := by
+    dsimp [g]
+    convert! (((Real.hasDerivAt_sin _).comp x ((hasDerivAt_id x).const_mul D)).div_const D) using 1 <;> simp [hD]
+  have G (x : ℝ) : |g x| ≤ 1/|D| := by dsimp [g]; rw [abs_div]; gcongr; exact Real.abs_sin_le_one _
+  have h := increasing_weight_integral hV (show 0≤1/|D| by positivity) w w' g
+    (fun x => Real.cos (D*x)) start (by simp [g]) dw (fun x _ => dg x)
+    positive (fun x _ => G x) intw
+    ((by fun_prop : Continuous (fun x : ℝ => Real.cos (D*x))).intervalIntegrable _ _)
+  exact h.trans_eq (by ring)
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory Set
+
+/-- At separated counts the angular amplitude contributes at most twice
+its endpoint bound divided by the count difference. -/
+theorem secant_oscillation (S : ℕ) {V D : ℝ} (hV : 0<V) (hpi : V<Real.pi/2) (hD : D≠0) :
+    |∫ x in (0:ℝ)..V, secantAmplitude S (Real.cos x)*Real.cos (D*x)| ≤
+      2*(S*(Real.cos V)⁻¹^S)/|D| := by
+  let w := fun x => secantAmplitude S (Real.cos x)
+  let I := Icc 0 V
+  have cospos (x : ℝ) (hx : x∈I) : 0<Real.cos x := Real.cos_pos_of_mem_Ioo
+    ⟨by linarith [hx.1,Real.pi_pos],hx.2.trans_lt hpi⟩
+  have smooth (x : ℝ) (hx : x∈I) : ContDiffAt ℝ 1 w x := by
+    have h := (cospos x hx).ne'
+    have h1 : 1+Real.cos x ≠ 0 := by linarith [cospos x hx]
+    dsimp [w,secantAmplitude]
+    fun_prop
+  have mono : MonotoneOn w I := by
+    intro x hx y hy order
+    exact secantAmplitude_antitone S (cospos y hy)
+      (Real.cos_le_cos_of_nonneg_of_le_pi hx.1 (by linarith [hy.2,Real.pi_pos]) order)
+  let dw := derivWithin w I
+  have hd (x : ℝ) (hx : x∈I) : HasDerivAt w (dw x) x := by
+    have diff := (smooth x hx).differentiableAt (by norm_num)
+    dsimp [dw]
+    rw [diff.derivWithin (uniqueDiffOn_Icc hV x hx)]
+    exact diff.hasDerivAt
+  have con : ContDiffOn ℝ 1 w I := fun x hx => (smooth x hx).contDiffWithinAt
+  have c : ContinuousOn dw I := con.continuousOn_derivWithin (uniqueDiffOn_Icc hV) le_rfl
+  have inte : IntervalIntegrable dw volume 0 V := by
+    apply ContinuousOn.intervalIntegrable
+    rwa [uIcc_of_le hV.le]
+  have e := oscillatory_amplitude hV.le hD w dw
+    (by dsimp [w,secantAmplitude]; simp; positivity)
+    (fun x hx => hd x (by rwa [uIcc_of_le hV.le] at hx))
+    (fun x _ => mono.derivWithin_nonneg) inte
+  exact e.trans (div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left
+    (secantAmplitude_bound S (cospos V ⟨hV.le,le_rfl⟩) (Real.cos_le_one _)) (by norm_num)) (abs_nonneg _))
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory
+
+/-- With the actual data-dependent angular cutoff, sign separation removes
+the total-count factor from the oscillatory remainder. -/
+theorem separated_count_oscillation (S : ℕ) {η K D : ℝ} (hη : 0<η) (hK : 0<K)
+    (hD : D≠0) (sep : (S:ℝ) ≤ 3*|D|) :
+    let V := Real.arctan (Real.sqrt (η*K/((S:ℝ)+K)))
+    |∫ v in (0:ℝ)..V, secantAmplitude S (Real.cos v)*Real.cos (D*v)| ≤ 6*Real.exp (η*K/2) := by
+  intro V
+  let x := Real.sqrt (η*K/((S:ℝ)+K))
+  have xs : x^2=η*K/((S:ℝ)+K) := Real.sq_sqrt (by positivity)
+  have cap : (S:ℝ)*x^2 ≤ η*K := by
+    rw [xs,← mul_div_assoc,div_le_iff₀ (by positivity)]
+    nlinarith [mul_nonneg (mul_nonneg hη.le hK.le) hK.le]
+  have mag : (Real.cos V)⁻¹^S ≤ Real.exp (η*K/2) := by
+    change (Real.cos (Real.arctan x))⁻¹^S ≤ _
+    rw [Real.cos_arctan,one_div,inv_inv]
+    have e := pow_le_pow_left₀ (by positivity : 0≤1+x^2)
+      (by linarith [Real.add_one_le_exp (x^2)] : 1+x^2≤Real.exp (x^2)) S
+    have sqr : ((Real.sqrt (1+x^2))^S)^2=(1+x^2)^S := by rw [← pow_mul,mul_comm S, pow_mul,Real.sq_sqrt (by positivity)]
+    rw [← Real.exp_nat_mul,← sqr] at e
+    have bound := e.trans (Real.exp_le_exp.mpr cap)
+    have ee : (Real.exp (η*K/2))^2=Real.exp (η*K) := by rw [← Real.exp_nat_mul]; congr 1; push_cast; ring
+    rw [← ee] at bound
+    nlinarith [Real.exp_pos (η*K/2),pow_nonneg (Real.sqrt_nonneg (1+x^2)) S]
+  apply (secant_oscillation S (V:=V) (by dsimp [V]; positivity) (Real.arctan_lt_pi_div_two _) hD).trans
+  rw [div_le_iff₀ (abs_pos.mpr hD)]
+  nlinarith only [mul_le_mul_of_nonneg_left mag (Nat.cast_nonneg S),mul_le_mul_of_nonneg_right sep (Real.exp_pos (η*K/2)).le]
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory ProbabilityTheory
+open scoped NNReal ENNReal
+
+/-- Linear-in-tail-probability bias of the implemented estimator. This
+bound is suitable for integrating arbitrarily far out on the line. -/
+theorem positivePart_tail_bias (r s : ℝ≥0) {k K η : ℝ} (hk : 0<k) (hK : 0<K) (hη : 0<η) :
+    let C := 4*(1+(2+Real.exp (η*K/2))/Real.pi)*(1+K)+1
+    |(∫ z : ℕ×ℕ, positivePartEstimate k K η z.1 z.2 ∂(poissonMeasure r).prod (poissonMeasure s))-
+      max (((s:ℝ)-r)/k) 0| ≤ C*((s:ℝ)/k) := by
+  intro C
+  let f := fun z : ℕ×ℕ => positivePartEstimate k K η z.1 z.2
+  let P := (poissonMeasure r).prod (poissonMeasure s)
+  let D := 4*(1+(2+Real.exp (η*K/2))/Real.pi)/k*(1+K)
+  have bound : (∫⁻ z, ENNReal.ofReal |f z| ∂P) ≤ ENNReal.ofReal (D*s) := positivePart_tail_mean r s hk hK hη
+  have H : Integrable f P := ⟨(measurable_of_countable f).aestronglyMeasurable,
+    (hasFiniteIntegral_iff_norm _).mpr (by simpa [Real.norm_eq_abs] using bound.trans_lt ENNReal.ofReal_lt_top)⟩
+  have realBound : (∫ z, |f z| ∂P) ≤ D*s := by
+    rw [← ofReal_integral_eq_lintegral_ofReal H.abs (Filter.Eventually.of_forall (fun _ => abs_nonneg _))] at bound
+    exact (ENNReal.ofReal_le_ofReal_iff (by dsimp [D]; positivity)).mp bound
+  have raw : |∫ z, f z ∂P| ≤ D*s := (abs_integral_le_integral_abs (f:=f) (μ:=P)).trans realBound
+  have θ : max (((s:ℝ)-r)/k) 0 ≤ s/k := max_le
+    (div_le_div_of_nonneg_right (by linarith [r.property]) hk.le) (by positivity)
+  apply (abs_sub _ _).trans
+  rw [abs_of_nonneg (le_max_right (((s:ℝ)-r)/k) 0)]
+  change |∫ z, f z ∂P| + _ ≤ _
+  calc
+    _ ≤ D*s+(s:ℝ)/k := add_le_add raw θ
+    _ = _ := by dsimp [D,C]; ring
+end CriticalSliced.PoissonBlock
