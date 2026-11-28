@@ -2770,3 +2770,91 @@ theorem criticalMoment_axis_factor (p : ℝ) (w : ι → ℝ≥0∞) (hw : ∑ i
   fun_prop
 
 end TranAtomicAxis
+
+namespace TranAtomicAxis
+open MeasureTheory OMA.S_arxiv_2610_12740
+open scoped ENNReal
+
+private theorem dilation_upper (P Q : Measure ℝ) [IsProbabilityMeasure P] [IsProbabilityMeasure Q]
+    (p c : ℝ) (hp : 0 < p) :
+    transportPower p (P.map (c * ·)) (Q.map (c * ·)) ≤
+      (ENNReal.ofReal |c|)^p * transportPower p P Q := by
+  letI : Nonempty {γ : Measure (ℝ × ℝ) // γ.fst = P ∧ γ.snd = Q} :=
+    ⟨⟨P.prod Q,by simp⟩⟩
+  have fin : (ENNReal.ofReal |c|)^p ≠ ⊤ := ENNReal.rpow_ne_top_of_nonneg hp.le ENNReal.ofReal_ne_top
+  unfold transportPower
+  rw [ENNReal.mul_iInf (by simp [fin])]
+  apply le_iInf
+  intro γ
+  let F : ℝ × ℝ → ℝ × ℝ := fun z => (c*z.1,c*z.2)
+  have m : Measurable F := by unfold F; fun_prop
+  have fst : (γ.val.map F).fst = P.map (c * ·) := by
+    apply Eq.trans _ (congrArg (Measure.map (c * ·)) γ.property.1)
+    unfold Measure.fst
+    rw [Measure.map_map measurable_fst m,Measure.map_map (by fun_prop) measurable_fst]
+    rfl
+  have snd : (γ.val.map F).snd = Q.map (c * ·) := by
+    apply Eq.trans _ (congrArg (Measure.map (c * ·)) γ.property.2)
+    unfold Measure.snd
+    rw [Measure.map_map measurable_snd m,Measure.map_map (by fun_prop) measurable_snd]
+    rfl
+  refine (iInf_le _ (⟨γ.val.map F,fst,snd⟩ : {γ : Measure (ℝ × ℝ) // _})).trans ?_
+  change (∫⁻ z : ℝ × ℝ, (ENNReal.ofReal |z.1-z.2|)^p ∂γ.val.map F) ≤ _
+  rw [lintegral_map (by fun_prop) m,← lintegral_const_mul' _ _ fin]
+  apply lintegral_mono
+  intro z
+  simp [F,← mul_sub,abs_mul,ENNReal.ofReal_mul (abs_nonneg _),ENNReal.mul_rpow_of_nonneg _ _ hp.le]
+
+theorem transportPower_dilation (P Q : Measure ℝ) [IsProbabilityMeasure P] [IsProbabilityMeasure Q]
+    (p c : ℝ) (hp : 0 < p) :
+    transportPower p (P.map (c * ·)) (Q.map (c * ·)) =
+      (ENNReal.ofReal |c|)^p * transportPower p P Q := by
+  apply le_antisymm (dilation_upper P Q p c hp)
+  by_cases hc : c=0
+  · simp [hc,ENNReal.zero_rpow_of_pos hp]
+  have m : Measurable (c * · : ℝ → ℝ) := by fun_prop
+  letI := Measure.isProbabilityMeasure_map m.aemeasurable (μ := P)
+  letI := Measure.isProbabilityMeasure_map m.aemeasurable (μ := Q)
+  have h := dilation_upper (P.map (c * ·)) (Q.map (c * ·)) p c⁻¹ hp
+  have cancel (μ : Measure ℝ) : (μ.map (c * ·)).map (c⁻¹ * ·) = μ := by
+    rw [Measure.map_map (by fun_prop) m]
+    simpa [Function.comp_def,← mul_assoc,hc] using Measure.map_id (μ := μ)
+  rw [cancel,cancel] at h
+  refine (mul_le_mul (le_refl ((ENNReal.ofReal |c|)^p)) h (by positivity) (by positivity)).trans ?_
+  rw [← mul_assoc,← ENNReal.mul_rpow_of_nonneg _ _ hp.le,← ENNReal.ofReal_mul (abs_nonneg _),
+    ← abs_mul,mul_inv_cancel₀ hc,abs_one,ENNReal.ofReal_one,ENNReal.one_rpow,one_mul]
+end TranAtomicAxis
+namespace TranAtomicAxis
+open MeasureTheory OMA.S_arxiv_2610_12740
+open scoped ENNReal
+variable {ι κ : Type*} [Fintype ι] [Fintype κ] {d : ℕ}
+
+noncomputable def radialLaw (w : ι → ℝ≥0∞) (hw : ∑ i, w i = 1)
+    (r : ι → ℝ) : ProbabilityMeasure ℝ :=
+  ⟨Measure.sum (fun i => w i • Measure.dirac (r i)), ⟨by simp [hw]⟩⟩
+
+private theorem project_eq_dilate (w : ι → ℝ≥0∞) (hw : ∑ i, w i = 1)
+    (r : ι → ℝ) (v : Point d) (θ : Direction d) :
+    ((law w hw r v : ProbabilityMeasure _) : Measure _).map (project θ) =
+      ((radialLaw w hw r : ProbabilityMeasure ℝ) : Measure ℝ).map ((project θ v) * ·) := by
+  rw [map_project_axis]
+  change _ = (Measure.sum _).map _
+  have m : Measurable (project θ v * · : ℝ → ℝ) := by fun_prop
+  rw [Measure.map_sum m.aemeasurable]
+  simp only [Measure.map_smul,Measure.map_dirac' m]
+  simp only [mul_comm (project θ v)]
+
+/-- For any two collinear finite laws, sliced cost and critical moment
+carry exactly the same angular factor in every dimension. -/
+theorem slicedPower_axis_factor (p : ℝ) (hp : 0 < p) (v : Point d)
+    (w : ι → ℝ≥0∞) (hw : ∑ i, w i=1) (r : ι → ℝ)
+    (t : κ → ℝ≥0∞) (ht : ∑ j, t j=1) (s : κ → ℝ) :
+    slicedPower p (law w hw r v) (law t ht s v) =
+      (∫⁻ θ, (ENNReal.ofReal |project θ v|)^p ∂directionLaw d) *
+        transportPower p (radialLaw w hw r) (radialLaw t ht s) := by
+  unfold slicedPower
+  simp_rw [project_eq_dilate,transportPower_dilation _ _ _ _ hp]
+  apply lintegral_mul_const
+  unfold project
+  fun_prop
+end TranAtomicAxis
