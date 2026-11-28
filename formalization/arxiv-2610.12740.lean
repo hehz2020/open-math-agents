@@ -4138,3 +4138,139 @@ theorem observed_cutoff_error (r s : ℝ≥0) {k K η : ℝ} (hk : 0<k) (hK : 0<
       exact mul_le_mul_of_nonneg_left major zero_le
 
 end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory ProbabilityTheory
+
+/-- A uniform Taylor remainder for a product of linear factors. The
+exponential dependence on degree has finite mean for Poisson counts. -/
+private theorem product_linear_error (cs : List ℂ) (hc : ∀ c ∈ cs, ‖c‖ ≤ 1)
+    (x R : ℝ) (hx : |x|≤R) :
+    ‖(cs.map (fun c => 1+c*(x:ℂ))).prod-(1+cs.sum*(x:ℂ))‖ ≤ x^2*(2+R)^cs.length := by
+  have R0 := (abs_nonneg x).trans hx
+  have base : 1 ≤ 2+R := by linarith
+  have sz (n : ℕ) : (n:ℝ) ≤ (2+R)^n := by
+    induction n with
+    | zero => norm_num
+    | succ n ih =>
+      rw [Nat.cast_succ,pow_succ]
+      nlinarith [one_le_pow₀ (n:=n) base,mul_nonneg R0 (pow_nonneg (by linarith : 0≤2+R) n)]
+  induction cs with
+  | nil => simp; positivity
+  | cons c cs ih =>
+    have c1 := hc c (by simp)
+    have hcs (a) (ha : a∈cs) := hc a (by simp [ha])
+    let P := (cs.map (fun a => 1+a*(x:ℂ))).prod
+    let E := P-(1+cs.sum*(x:ℂ))
+    have previous : ‖E‖ ≤ x^2*(2+R)^cs.length := ih hcs
+    have sumBound (ls : List ℂ) (hs : ∀ c ∈ ls, ‖c‖ ≤ 1) : ‖ls.sum‖ ≤ ls.length := by
+      induction ls with
+      | nil => simp
+      | cons v vs ih =>
+        simp only [List.sum_cons,List.length_cons,Nat.cast_succ]
+        apply (norm_add_le _ _).trans
+        have start := hs v (by simp)
+        have tail := ih (fun w hw => hs w (by simp [hw]))
+        linarith
+    have hsum := sumBound cs hcs
+    have eq : (1+c*(x:ℂ))*P-(1+(c+cs.sum)*(x:ℂ)) =
+        (1+c*(x:ℂ))*E+c*cs.sum*(x:ℂ)^2 := by dsimp [E]; ring
+    simp only [List.map_cons,List.prod_cons,List.sum_cons,List.length_cons,pow_succ]
+    change ‖(1+c*(x:ℂ))*P-(1+(c+cs.sum)*(x:ℂ))‖ ≤ _
+    rw [eq]
+    apply (norm_add_le _ _).trans
+    rw [norm_mul,norm_mul,norm_mul,norm_pow,Complex.norm_real,Real.norm_eq_abs,sq_abs]
+    have f : ‖1+c*(x:ℂ)‖ ≤ 1+R := by
+      apply (norm_add_le _ _).trans
+      rw [norm_one,norm_mul,Complex.norm_real,Real.norm_eq_abs]
+      nlinarith [mul_le_mul_of_nonneg_right c1 (abs_nonneg x)]
+    have hprod := mul_le_mul f previous (norm_nonneg E) (by linarith)
+    have hcoeff := mul_le_mul c1 hsum (norm_nonneg _) (by positivity)
+    nlinarith [mul_le_mul_of_nonneg_right hcoeff (sq_nonneg x),
+      mul_le_mul_of_nonneg_right (sz cs.length) (sq_nonneg x)]
+
+/-- Uniform integrable majorant at all frequencies up to a fixed cutoff,
+including the removable singularity at zero. -/
+theorem uniform_integrand_bound (A B : ℕ) {k T : ℝ} (hk : 0<k) (hT : 0≤T)
+    (t : ℝ) (ht : |t|≤T) :
+    |(1-((1+Complex.I*((t/k:ℝ):ℂ))^A*(1-Complex.I*((t/k:ℝ):ℂ))^B).re)/t^2| ≤
+      (2+T/k)^(A+B)/k^2 := by
+  let cs := List.replicate A Complex.I ++ List.replicate B (-Complex.I)
+  have hc : ∀ c ∈ cs, ‖c‖ ≤ 1 := by
+    intro c h
+    rcases List.mem_append.mp h with h | h
+    · have := List.eq_of_mem_replicate h; subst c; simp
+    · have := List.eq_of_mem_replicate h; subst c; simp
+  have eq := product_linear_error cs hc (t/k) (T/k) (by rw [abs_div,abs_of_pos hk]; gcongr)
+  let Z := (1+Complex.I*((t/k:ℝ):ℂ))^A*(1-Complex.I*((t/k:ℝ):ℂ))^B
+  have simple : ‖Z-(1+((A:ℂ)-(B:ℂ))*Complex.I*((t/k:ℝ):ℂ))‖ ≤ (t/k)^2*(2+T/k)^(A+B) := by
+    simpa [cs,Z,List.sum_replicate,nsmul_eq_mul,sub_mul,sub_eq_add_neg,add_mul] using eq
+  have r := (Complex.abs_re_le_norm _).trans simple
+  have realEq : (Z-(1+((A:ℂ)-(B:ℂ))*Complex.I*((t/k:ℝ):ℂ))).re=Z.re-1 := by simp [Complex.mul_re]
+  rw [realEq,abs_sub_comm] at r
+  change |(1-Z.re)/t^2| ≤ _
+  rw [abs_div,abs_of_nonneg (sq_nonneg t)]
+  by_cases zero : t=0
+  · subst t; simp; positivity
+  · rw [div_le_iff₀ (sq_pos_of_ne_zero zero)]
+    apply r.trans_eq; ring
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory ProbabilityTheory Set
+open scoped NNReal
+
+/-- Nonasymptotic fixed-cutoff identity for the random count estimator.
+The exchange of expectation and integration uses joint integrability down
+to frequency zero under the actual product Poisson law. -/
+theorem expected_fixed_cutoff (r s : ℝ≥0) {k T : ℝ} (hk : 0<k) (hT : 0≤T) :
+    (∫ z : ℕ×ℕ, (∫ t in (0:ℝ)..T,
+      (1-((1+Complex.I*((t/k:ℝ):ℂ))^z.1*(1-Complex.I*((t/k:ℝ):ℂ))^z.2).re)/t^2)
+      ∂(poissonMeasure r).prod (poissonMeasure s)) =
+      ∫ t in (0:ℝ)..T, (1-Real.cos ((t/k)*((r:ℝ)-s)))/t^2 := by
+  let P := (poissonMeasure r).prod (poissonMeasure s)
+  let V := volume.restrict (uIoc 0 T)
+  letI : IsFiniteMeasure V := ⟨by dsimp [V]; simp [uIoc_of_le hT,Measure.restrict_apply]⟩
+  let f := fun (t : ℝ) (z : ℕ×ℕ) => (1-((1+Complex.I*((t/k:ℝ):ℂ))^z.1*
+    (1-Complex.I*((t/k:ℝ):ℂ))^z.2).re)/t^2
+  let b := 2+T/k
+  have pos : 0<b := by dsimp [b]; positivity
+  have ig (q : ℝ≥0) : Integrable (fun n : ℕ => b^n) (poissonMeasure q) :=
+    Integrable.of_integral_ne_zero ((integral_power q b).trans_ne (Real.exp_pos _).ne')
+  have igP : Integrable (fun z : ℕ×ℕ => b^(z.1+z.2)/k^2) P := by
+    simpa only [pow_add] using ((ig r).mul_prod (ig s)).div_const (k^2)
+  have bound : Integrable (fun z : ℝ×(ℕ×ℕ) => b^(z.2.1+z.2.2)/k^2) (V.prod P) := by
+    simpa using (integrable_const (μ:=V) (1:ℝ)).mul_prod igP
+  have m : Measurable (Function.uncurry f) := by
+    dsimp [Function.uncurry,f]
+    fun_prop
+  have joint : Integrable (Function.uncurry f) (V.prod P) := by
+    apply bound.mono' m.aestronglyMeasurable
+    have zmem : ∀ᵐ z ∂V.prod P, z.1 ∈ uIoc 0 T :=
+      Measure.quasiMeasurePreserving_fst.ae (ae_restrict_mem (μ:=volume) measurableSet_uIoc)
+    filter_upwards [zmem] with z hz
+    rw [uIoc_of_le hT] at hz
+    exact uniform_integrand_bound z.2.1 z.2.2 hk hT z.1 (by rw [abs_of_pos hz.1]; exact hz.2)
+  calc
+    _ = ∫ t in (0:ℝ)..T, ∫ z : ℕ×ℕ, f t z ∂P := (intervalIntegral_integral_swap joint).symm
+    _ = _ := intervalIntegral.integral_congr (fun t _ => mean_fourier_integrand r s t k)
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory ProbabilityTheory
+open scoped NNReal
+
+/-- Bias of the fixed-cutoff Poisson Fourier term after adding the mean
+of the signed count term. This is uniform in both Poisson intensities. -/
+theorem poisson_fixed_cutoff_bias (r s : ℝ≥0) {k T : ℝ} (hk : 0<k) (hT : 0<T) :
+    |((s:ℝ)/k-(r:ℝ)/k)/2 +
+      (∫ z : ℕ×ℕ, (∫ t in (0:ℝ)..T,
+        (1-((1+Complex.I*((t/k:ℝ):ℂ))^z.1*(1-Complex.I*((t/k:ℝ):ℂ))^z.2).re)/t^2)
+        ∂(poissonMeasure r).prod (poissonMeasure s))/Real.pi -
+      max ((s:ℝ)/k-(r:ℝ)/k) 0| ≤ 2/(Real.pi*T) := by
+  rw [expected_fixed_cutoff r s hk hT.le]
+  have h (t : ℝ) : (t/k)*((r:ℝ)-s)=((r:ℝ)/k-(s:ℝ)/k)*t := by ring
+  simp_rw [h]
+  exact truncated_positive_part_bias ((r:ℝ)/k) ((s:ℝ)/k) hT
+
+end CriticalSliced.PoissonBlock
