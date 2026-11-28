@@ -1,3 +1,4 @@
+
 import OMAStatements.S_arxiv_2610_12740
 import Mathlib.Probability.Distributions.Poisson.Basic
 import Mathlib.MeasureTheory.Integral.Prod
@@ -2633,5 +2634,59 @@ theorem calibrated_two_sample_lower {γ : Type*} [Fintype γ] (N l : ℕ) (hl : 
   have pos : 0 < 8*l := by omega
   simpa using two_sample_minimax_lower N (8*l) (4^l) pos ω δ hω hsum hδ hsmall
     (by simpa using hscale) A hA (by simpa using h₁) (by simpa using h₂) Q hQ hQ1 T
+
+end CriticalSliced.Blocks
+
+/-! Admissibility of the square-root perturbations used on the separated
+transport blocks. The signal contributed by a block is independent of its scale. -/
+namespace CriticalSliced.Blocks
+open Finset
+
+noncomputable def amplitude (K N w : ℝ) := Real.sqrt (K*w/(2*N))/16
+
+theorem amplitude_admissible {K N w : ℝ} (hK : 0 ≤ K) (hN : 0 < N) (hw : 0 < w)
+    (h : K ≤ 128*N*w) :
+    0 ≤ amplitude K N w ∧ amplitude K N w ≤ w/2 ∧
+      N*(4*(amplitude K N w)^2/w)=K/128 := by
+  have nn : 0 ≤ K*w/(2*N) := by positivity
+  have sq := Real.sq_sqrt nn
+  have s : 0 ≤ Real.sqrt (K*w/(2*N)) := Real.sqrt_nonneg _
+  unfold amplitude
+  refine ⟨by positivity,?_,?_⟩
+  · have b : K*w/(2*N) ≤ (8*w)^2 := (div_le_iff₀ (by positivity)).mpr
+        (by nlinarith only [mul_le_mul_of_nonneg_right h hw.le])
+    nlinarith only [sq,b,s,hw,sq_nonneg (Real.sqrt (K*w/(2*N))-8*w),
+      (sq_le_sq₀ s (show 0 ≤ 8*w by positivity)).mp (sq.trans_le b)]
+  · rw [div_pow,sq]; field_simp; ring
+
+theorem equal_block_signal {K N h D w : ℝ} (hK : 0 ≤ K) (hN : 0 < N)
+    (hh : 0 < h) (balance : w*h^2=1) :
+    amplitude K N w * (D*h) = D*Real.sqrt (K/(2*N))/16 := by
+  have eq : K*w/(2*N)=(K/(2*N))*(1/h)^2 := by
+    field_simp at *
+    linear_combination K * balance
+  unfold amplitude
+  rw [eq,Real.sqrt_mul (by positivity),Real.sqrt_sq (by positivity)]
+  field_simp
+
+/-- With square-root perturbations the full experiment bound requires only a
+lower bound on block mass, plus its probability normalization. -/
+theorem amplitude_two_sample_lower {γ : Type*} [Fintype γ] (N l : ℕ)
+    (hN : 0 < N) (hl : 16 ≤ l) (ω : Fin (4^l) → ℝ)
+    (hω : ∀ i, 0 < ω i) (hsum : ∑ i, ω i ≤ 1)
+    (hsize : ∀ i, (8*l:ℝ) ≤ 128*(N:ℝ)*ω i)
+    (A : ℝ) (hA : 0 ≤ A) (Q : γ → ℝ) (hQ : ∀ y, 0 ≤ Q y) (hQ1 : ∑ y, Q y=1)
+    (T : (Fin N → Outcome (4^l)) → γ → ℝ) :
+    ∃ u : Fin (4^l) → ℝ, (∀ i, |u i| ≤ 1) ∧
+      3*A*(4^l)/(100*(8*l):ℝ) ≤ ∑ x, ∑ y,
+        CriticalSliced.FixedSample.wordMass N (mass ω (fun i => amplitude (8*l) N (ω i)) u) x *
+          Q y * |T x y-A*(∑ i, |u i|)| := by
+  have hp : 0 < (N:ℝ) := by exact_mod_cast hN
+  have ok i := amplitude_admissible (by positivity : 0 ≤ (8*l:ℝ)) hp (hω i) (hsize i)
+  apply calibrated_two_sample_lower N l hl ω _ hω hsum (fun i => (ok i).1) (fun i => (ok i).2.1)
+    _ A hA Q hQ hQ1 T
+  intro i
+  rw [(ok i).2.2]
+  linarith [Nat.cast_nonneg (α := ℝ) l]
 
 end CriticalSliced.Blocks
