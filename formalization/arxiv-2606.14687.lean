@@ -1,3 +1,4 @@
+import OMAStatements.S_arxiv_2606_14687
 import Mathlib.Data.Matrix.Basis
 import Mathlib.LinearAlgebra.Matrix.Symmetric
 import Mathlib.Analysis.Real.Sqrt
@@ -16,6 +17,14 @@ import Mathlib.MeasureTheory.Integral.Prod
 import Mathlib.Data.Matrix.Mul
 import Mathlib.Tactic.LinearCombination
 import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
+import Mathlib.Data.Real.Basic
+import Mathlib.Data.Matrix.Block
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.BigOperators.Field
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
+import Mathlib.Analysis.Matrix.Order
+import Mathlib.Data.Matrix.ColumnRowPartitioned
 
 /-!
 # Intermediate theorems on spiked eigenvector fluctuations
@@ -708,3 +717,295 @@ theorem subsequence_scaledProduct_excludes_gaussian_limit
 end SpikeObstruction
 
 end
+
+/-!
+Realification of Hermitian noise gives an exactly vanishing eigenvector
+coordinate. The proof uses the skew-symmetric matrix representing
+multiplication by i, and applies to every realization.
+-/
+namespace SpikePhase
+open Matrix
+
+variable {ι : Type*} [Fintype ι]
+
+theorem skew_quadratic (J : Matrix ι ι ℝ) (hJ : J.transpose = -J)
+    (u : ι → ℝ) : u ⬝ᵥ J.mulVec u = 0 := by
+  have h := Matrix.dotProduct_transpose_mulVec J u u
+  rw [hJ, Matrix.neg_mulVec, dotProduct_neg] at h
+  linarith
+
+/-- Any eigenvector of the spiked matrix with nonzero signal overlap is
+orthogonal to the phase direction Jv. No spectral gap is required. -/
+theorem phase_coordinate_zero (J W : Matrix ι ι ℝ) (hJ : J.transpose = -J)
+    (hW : W.transpose = W) (hJW : J * W = W * J)
+    {θ eig : ℝ} (hθ : θ ≠ 0) (v w : ι → ℝ) (hov : v ⬝ᵥ w ≠ 0)
+    (he : (θ • Matrix.vecMulVec v v + W).mulVec w = eig • w) :
+    w ⬝ᵥ J.mulVec v = 0 := by
+  have hJWskew : (J*W).transpose = -(J*W) := by
+    rw [Matrix.transpose_mul, hJ, hW, Matrix.mul_neg, hJW]
+  have hq := skew_quadratic (J*W) hJWskew w
+  have hq' := skew_quadratic J hJ w
+  have hact : (Matrix.vecMulVec v v).mulVec w = (v ⬝ᵥ w) • v := by
+    ext i
+    simp [Matrix.vecMulVec, Matrix.mulVec, dotProduct, Finset.mul_sum,
+      mul_comm, mul_left_comm]
+  have hb := congrArg (fun x => w ⬝ᵥ (J.mulVec x)) he
+  rw [Matrix.add_mulVec, Matrix.smul_mulVec, hact, Matrix.mulVec_add,
+    Matrix.mulVec_smul, Matrix.mulVec_smul, Matrix.mulVec_mulVec, dotProduct_add,
+    dotProduct_smul, dotProduct_smul, hq, add_zero, Matrix.mulVec_smul,
+    dotProduct_smul, hq', smul_zero] at hb
+  exact (mul_eq_zero.mp ((mul_eq_zero.mp hb).resolve_left hθ)).resolve_left hov
+
+variable [DecidableEq ι]
+
+noncomputable def phase : Matrix (ι ⊕ ι) (ι ⊕ ι) ℝ :=
+  Matrix.fromBlocks 0 (-1) 1 0
+
+noncomputable def realBlock (A B : Matrix ι ι ℝ) : Matrix (ι ⊕ ι) (ι ⊕ ι) ℝ :=
+  Matrix.fromBlocks A (-B) B A
+
+omit [Fintype ι] in
+theorem phase_skew : (phase (ι := ι)).transpose = -(phase (ι := ι)) := by
+  ext i j
+  cases i <;> cases j <;> simp [phase, Matrix.transpose_apply, Matrix.one_apply, eq_comm]
+
+omit [Fintype ι] [DecidableEq ι] in
+theorem block_symmetric (A B : Matrix ι ι ℝ) (hA : A.transpose = A)
+    (hB : B.transpose = -B) : (realBlock A B).transpose = realBlock A B := by
+  simp [realBlock, Matrix.fromBlocks_transpose, hA, hB]
+
+theorem block_commutes (A B : Matrix ι ι ℝ) :
+    phase * realBlock A B = realBlock A B * phase := by
+  simp [phase, realBlock, Matrix.fromBlocks_multiply]
+
+theorem realBlock_phase_zero (A B : Matrix ι ι ℝ) (hA : A.transpose = A)
+    (hB : B.transpose = -B) {θ eig : ℝ} (hθ : θ ≠ 0) (v w : ι ⊕ ι → ℝ)
+    (hov : v ⬝ᵥ w ≠ 0)
+    (he : (θ • Matrix.vecMulVec v v + realBlock A B).mulVec w = eig • w) :
+    w ⬝ᵥ (phase.mulVec v) = 0 :=
+  phase_coordinate_zero phase (realBlock A B) phase_skew (block_symmetric A B hA hB)
+    (block_commutes A B) hθ v w hov he
+
+end SpikePhase
+
+/-!
+The variance transition matrix of the realification of normalized complex GUE
+has weights 2/d on the diagonal, zero on the paired phase coordinate and 1/d
+elsewhere. Two transitions spread mass to every direction.
+-/
+namespace SpikePhase
+open Finset
+variable {ι : Type*} [Fintype ι]
+
+noncomputable def transition (e : ι ≃ ι) (s : ι → ℝ) (i : ι) : ℝ :=
+  ((∑ j, s j) + s i - s (e i)) / (Fintype.card ι : ℝ)
+
+theorem transition_nonneg (e : ι ≃ ι) {s : ι → ℝ} (hs : ∀ i, 0 ≤ s i) (i : ι) :
+    0 ≤ transition e s i := by
+  have h : s (e i) ≤ ∑ j, s j := single_le_sum (fun j _ => hs j) (mem_univ _)
+  exact div_nonneg (by linarith [hs i]) (Nat.cast_nonneg _)
+
+theorem transition_mono (e : ι ≃ ι) {s t : ι → ℝ} (hst : ∀ i, s i ≤ t i) (i : ι) :
+    transition e s i ≤ transition e t i := by
+  have hh := transition_nonneg e (s := fun j => t j - s j) (fun j => sub_nonneg.mpr (hst j)) i
+  unfold transition at *
+  rw [Finset.sum_sub_distrib] at hh
+  linarith only [show 0 ≤
+    (((∑ j, t j) + t i - t (e i)) / (Fintype.card ι : ℝ) -
+    ((∑ j, s j) + s i - s (e i)) / (Fintype.card ι : ℝ)) by
+      convert hh using 1; ring]
+
+theorem transition_smul (e : ι ≃ ι) (c : ℝ) (s : ι → ℝ) (i : ι) :
+    transition e (fun j => c*s j) i = c * transition e s i := by
+  simp only [transition, ← Finset.mul_sum]
+  ring
+
+theorem transition_sum [Nonempty ι] (e : ι ≃ ι) (s : ι → ℝ) :
+    ∑ i, transition e s i = ∑ i, s i := by
+  simp only [transition, ← Finset.sum_div, Finset.sum_sub_distrib, Finset.sum_add_distrib,
+    Finset.sum_const, Finset.card_univ, nsmul_eq_mul, e.sum_comp]
+  field_simp
+  ring
+
+theorem variance_lower [Nonempty ι] (e : ι ≃ ι) (he : ∀ i, e (e i) = i)
+    (hd : 4 ≤ Fintype.card ι) (s z : ι → ℝ) (hs : ∀ i, 0 ≤ s i)
+    (hsum : ∑ i, s i = 1) (c : ℝ) (hc : 0 ≤ c) (hz : ∀ i, c ≤ z i)
+    (hfix : ∀ i, s i = (z i)^2 * transition e s i) (i : ι) :
+    c^4 / 2 ≤ (Fintype.card ι : ℝ) * s i := by
+  let d : ℝ := Fintype.card ι
+  have hd' : 4 ≤ d := by dsimp [d]; exact_mod_cast hd
+  have hdpos : 0 < d := by linarith
+  have hstep j : c^2 * transition e s j ≤ s j := by
+    rw [hfix j]
+    exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hc (hz j) 2) (transition_nonneg e hs _)
+  have htwo : c^4 * transition e (transition e s) i ≤ s i := by
+    have hm := transition_mono e hstep i
+    rw [transition_smul] at hm
+    calc _ = c^2 * (c^2 * transition e (transition e s) i) := by ring
+         _ ≤ _ := (mul_le_mul_of_nonneg_left hm (sq_nonneg c)).trans (hstep i)
+  have hu : s (e i) ≤ 1 := hsum ▸ single_le_sum (fun j _ => hs j) (mem_univ (e i))
+  have h : 1 / (2*d) ≤ transition e (transition e s) i := by
+    unfold transition
+    rw [show (∑ j, ((∑ k, s k) + s j - s (e j)) / (Fintype.card ι : ℝ)) = ∑ j, s j
+      from transition_sum e s, hsum, he]
+    change 1 / (2*d) ≤ (1 + (1 + s i - s (e i))/d - (1 + s (e i)-s i)/d)/d
+    field_simp
+    nlinarith [hs i]
+  have endbound := (mul_le_mul_of_nonneg_left h (by positivity : 0 ≤ c^4)).trans htwo
+  have h' : c^4 / (2*d) ≤ s i := by simpa only [div_eq_mul_inv, one_mul] using endbound
+  rw [div_le_iff₀ (by positivity)] at h'
+  change c^4 / 2 ≤ d * s i
+  linarith
+
+end SpikePhase
+
+/-!
+A diagonal certificate for a complex block semidefinite constraint, including
+the equality case. The competitors can have arbitrary complex entries.
+-/
+namespace SpikePhase
+open Matrix
+open scoped ComplexOrder
+variable {ι κ : Type*} [Fintype ι] [Fintype κ]
+
+omit [Fintype ι] in
+theorem gram_diagonal (M : Matrix κ κ ℂ) (G : Matrix κ ι ℂ) (i : ι) :
+    (G.conjTranspose * M * G) i i = star (G.col i) ⬝ᵥ M.mulVec (G.col i) := by
+  rw [Matrix.mul_assoc]
+  rfl
+
+theorem weighted_gram_nonneg (M : Matrix κ κ ℂ) (hM : M.PosSemidef)
+    (G : Matrix κ ι ℂ) (z : ι → ℝ) (hz : ∀ i, 0 < z i) :
+    0 ≤ ∑ i, ((G.conjTranspose * M * G) i i).re / z i := by
+  apply Finset.sum_nonneg
+  intro i _
+  rw [gram_diagonal]
+  exact div_nonneg (hM.re_dotProduct_nonneg _) (hz i).le
+
+theorem mul_eq_zero_of_weighted_gram_zero (M : Matrix κ κ ℂ) (hM : M.PosSemidef)
+    (G : Matrix κ ι ℂ) (z : ι → ℝ) (hz : ∀ i, 0 < z i)
+    (he : (∑ i, ((G.conjTranspose * M * G) i i).re / z i) = 0) : M*G = 0 := by
+  have hn i : 0 ≤ ((G.conjTranspose * M * G) i i).re / z i := by
+    rw [gram_diagonal]
+    exact div_nonneg (hM.re_dotProduct_nonneg _) (hz i).le
+  have hd := (Finset.sum_eq_zero_iff_of_nonneg (fun i _ => hn i)).mp he
+  ext j i
+  have hr := (div_eq_zero_iff.mp (hd i (Finset.mem_univ _))).resolve_right (hz i).ne'
+  rw [gram_diagonal] at hr
+  have hi := (Complex.nonneg_iff.mp (hM.dotProduct_mulVec_nonneg (G.col i))).2
+  have hk := (hM.dotProduct_mulVec_zero_iff (G.col i)).mp (Complex.ext hr hi.symm)
+  exact congrFun hk j
+
+variable [DecidableEq ι]
+
+noncomputable def graphColumns (z : ι → ℝ) : Matrix (ι ⊕ ι) ι ℂ :=
+  fromRows 1 (diagonal (fun i => (z i : ℂ)))
+
+theorem graph_gram_diag (U T H : Matrix ι ι ℂ) (z : ι → ℝ) (i : ι) :
+    let G := graphColumns z
+    let M := fromBlocks U (-T) (-T.conjTranspose) H
+    ((G.conjTranspose * M * G) i i).re =
+      (U i i).re - 2 * z i * (T i i).re + (z i)^2 * (H i i).re := by
+  dsimp only
+  rw [Matrix.mul_assoc, graphColumns, Matrix.fromBlocks_mul_fromRows,
+    Matrix.conjTranspose_fromRows_eq_fromCols_conjTranspose, Matrix.fromCols_mul_fromRows]
+  simp [Matrix.mul_diagonal, Matrix.diagonal_mul, Matrix.diagonal_conjTranspose,
+    Matrix.conjTranspose_apply, Complex.mul_re]
+  ring
+
+theorem block_dual_inequality (U T H : Matrix ι ι ℂ)
+    (hM : (fromBlocks U (-T) (-T.conjTranspose) H).PosSemidef)
+    (z : ι → ℝ) (hz : ∀ i, 0 < z i) :
+    2 * ∑ i, (T i i).re ≤ ∑ i, ((U i i).re / z i + z i * (H i i).re) := by
+  have h := weighted_gram_nonneg _ hM (graphColumns z) z hz
+  have ex i : (((graphColumns z).conjTranspose * fromBlocks U (-T) (-T.conjTranspose) H *
+        graphColumns z) i i).re / z i =
+      (U i i).re / z i + z i * (H i i).re - 2 * (T i i).re := by
+    rw [graph_gram_diag]
+    field_simp [(hz i).ne']
+    ring
+  simp only [ex, Finset.sum_sub_distrib, ← Finset.mul_sum] at h
+  linarith
+
+theorem fixed_of_block_dual_equality (U T H : Matrix ι ι ℂ)
+    (hM : (fromBlocks U (-T) (-T.conjTranspose) H).PosSemidef) (hH : H.IsHermitian)
+    (z : ι → ℝ) (hz : ∀ i, 0 < z i)
+    (sat : 2 * ∑ i, (T i i).re = ∑ i, ((U i i).re / z i + z i * (H i i).re)) :
+    let Z := diagonal (fun i => (z i : ℂ))
+    U = Z*H*Z := by
+  let Z := diagonal (fun i => (z i : ℂ))
+  let M := fromBlocks U (-T) (-T.conjTranspose) H
+  have ex i : (((graphColumns z).conjTranspose * M * graphColumns z) i i).re / z i =
+      (U i i).re / z i + z i * (H i i).re - 2*(T i i).re := by
+    dsimp only [M]
+    rw [graph_gram_diag]
+    field_simp [(hz i).ne']
+    ring
+  have hzsum : (∑ i, (((graphColumns z).conjTranspose * M * graphColumns z) i i).re / z i) = 0 := by
+    simp only [ex, Finset.sum_sub_distrib, ← Finset.mul_sum]
+    linarith
+  have h := mul_eq_zero_of_weighted_gram_zero M hM (graphColumns z) z hz hzsum
+  change fromBlocks U (-T) (-T.conjTranspose) H * fromRows 1 Z = 0 at h
+  rw [fromBlocks_mul_fromRows, Matrix.mul_one, Matrix.mul_one, Matrix.neg_mul] at h
+  have top : U = T*Z := by
+    ext i j
+    have hi := congrArg (fun K : Matrix (ι ⊕ ι) ι ℂ => K (Sum.inl i) j) h
+    change U i j + -((T*Z) i j) = 0 at hi
+    exact sub_eq_zero.mp hi
+  have bot : T.conjTranspose = H*Z := by
+    ext i j
+    have hi := congrArg (fun K : Matrix (ι ⊕ ι) ι ℂ => K (Sum.inr i) j) h
+    change -(T.conjTranspose i j) + (H*Z) i j = 0 at hi
+    exact (neg_add_eq_zero.mp hi)
+  have hZ : Z.conjTranspose = Z := by
+    dsimp [Z]
+    rw [Matrix.diagonal_conjTranspose]
+    congr 1
+    funext i
+    simp
+  have ht := congrArg Matrix.conjTranspose bot
+  rw [Matrix.conjTranspose_conjTranspose, Matrix.conjTranspose_mul, hZ, hH.eq] at ht
+  exact top.trans (congrArg (fun B => B * Z) ht)
+
+end SpikePhase
+
+namespace SpikePhase
+open Matrix OMA.S_arxiv_2606_14687 MeasureTheory
+
+/-- Exactly the projected centered eigenvector appearing in the candidate
+statement, with the phase vector as the test direction. -/
+theorem centered_phase_eq_zero {d : ℕ} (J W : Mat d) (v w : Vec d)
+    (hJ : J.transpose = -J) (hW : W.transpose = W) (hc : J*W = W*J)
+    {θ : ℝ} (hθ : θ ≠ 0) (a : ℝ)
+    (hw : isTopUnitVector (θ • projector v + W) w) (hov : 0 < realDot w v) :
+    realDot (J.mulVec v) (w - a • v) = 0 := by
+  obtain ⟨_, eig, he, _⟩ := hw
+  have hp : v ⬝ᵥ w ≠ 0 := by
+    rw [dotProduct_comm]
+    exact hov.ne'
+  have he' : (θ • Matrix.vecMulVec v v + W).mulVec w = eig • w := he
+  have hz := phase_coordinate_zero J W hJ hW hc hθ v w hp he'
+  change (J.mulVec v) ⬝ᵥ (w - a • v) = 0
+  rw [dotProduct_sub, dotProduct_smul, dotProduct_comm (J.mulVec v) w, hz,
+    dotProduct_comm (J.mulVec v) v, skew_quadratic J hJ v, smul_zero, sub_self]
+
+/-- The characteristic function in this direction equals one for each
+dimension and each deterministic scaling of a phase-symmetric model. -/
+theorem phase_characteristic_eq_one {d : ℕ} {Ω : Type*} [MeasurableSpace Ω]
+    (μ : Measure Ω) [IsProbabilityMeasure μ] (J : Mat d) (v : Vec d)
+    (W : Ω → Mat d) (w : Ω → Vec d) (hJ : J.transpose = -J)
+    {θ : ℝ} (hθ : θ ≠ 0) (scale a : ℝ)
+    (hw : ∀ᵐ g ∂μ, (W g).transpose = W g ∧ J * W g = W g * J ∧
+      isTopUnitVector (θ • projector v + W g) (w g) ∧ 0 < realDot (w g) v) :
+    (∫ g, Complex.exp (Complex.I *
+      ((scale * realDot (J.mulVec v) (w g - a • v) : ℝ) : ℂ)) ∂μ) = 1 := by
+  calc
+    _ = ∫ _, (1 : ℂ) ∂μ := by
+      apply integral_congr_ae
+      filter_upwards [hw] with g hg
+      obtain ⟨hs, hc, he, ho⟩ := hg
+      rw [centered_phase_eq_zero J (W g) v (w g) hJ hs hc hθ a he ho]
+      simp
+    _ = _ := by simp
+
+end SpikePhase
