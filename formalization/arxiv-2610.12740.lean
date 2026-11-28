@@ -4843,3 +4843,452 @@ theorem positivePart_tail_bias (r s : ℝ≥0) {k K η : ℝ} (hk : 0<k) (hK : 0
     _ ≤ D*s+(s:ℝ)/k := add_le_add raw θ
     _ = _ := by dsimp [D,C]; ring
 end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory Set
+
+/-- Changing the cutoff after adding either count costs a bounded amount
+uniformly over the two original counts. The integrand uses the new counts. -/
+theorem add_one_cutoff_error (A B S : ℕ) (tot : A+B=S+1) {k K η : ℝ}
+    (hk : 0<k) (hK : 1≤K) (hη : 0<η) :
+    let T := fun n : ℝ => k*Real.sqrt (η*K/(n+K))
+    |∫ t in T S..T ((S:ℝ)+1),
+      (1-((1+Complex.I*((t/k:ℝ):ℂ))^A*(1-Complex.I*((t/k:ℝ):ℂ))^B).re)/t^2|
+      ≤ (1+Real.exp (η*K/2))/(k*Real.sqrt (η*K)) := by
+  intro T
+  have K0 : 0<K := by linarith
+  have ss : 0≤(S:ℝ) := Nat.cast_nonneg _
+  let q := k*Real.sqrt (η*K)
+  have qp : 0<q := by dsimp [q]; positivity
+  have cut {n : ℝ} (hn : 0≤n) : T n=q/Real.sqrt (n+K) := by
+    dsimp [T,q]; rw [Real.sqrt_div (by positivity)]; ring
+  have h0 := cut ss
+  have h1 := cut (show 0≤(S:ℝ)+1 by positivity)
+  have dp : 0<Real.sqrt ((S:ℝ)+K) := by positivity
+  have ord : Real.sqrt ((S:ℝ)+K) ≤ Real.sqrt ((S:ℝ)+1+K) := Real.sqrt_le_sqrt (by linarith)
+  have older : T ((S:ℝ)+1)≤T S := by rw [h1,h0]; exact div_le_div_of_nonneg_left qp.le dp ord
+  have c0 : 0<T S := by rw [h0]; positivity
+  have c1 : 0<T ((S:ℝ)+1) := by rw [h1]; positivity
+  have bd (t : ℝ) (ht : t ∈ uIcc (T S) (T ((S:ℝ)+1))) :
+      |1-((1+Complex.I*((t/k:ℝ):ℂ))^A*(1-Complex.I*((t/k:ℝ):ℂ))^B).re| ≤ 1+Real.exp (η*K/2) := by
+    rw [uIcc_of_ge older] at ht
+    apply (count_frequency_envelope A B _).trans
+    apply add_le_add le_rfl
+    apply Real.exp_le_exp.mpr
+    have t0 := c1.le.trans ht.1
+    have small : t/k≤Real.sqrt (η*K/((S:ℝ)+K)) := (div_le_iff₀ hk).mpr (by simpa [T,mul_comm] using ht.2)
+    have sqb := (pow_le_pow_left₀ (div_nonneg t0 hk.le) small 2).trans_eq (Real.sq_sqrt (by positivity))
+    have cap : ((S:ℝ)+1)*(η*K/((S:ℝ)+K))≤η*K := by
+      rw [← mul_div_assoc,div_le_iff₀ (by positivity)]
+      nlinarith only [mul_le_mul_of_nonneg_left hK (mul_pos hη K0).le]
+    have atot : (A:ℝ)+B=(S:ℝ)+1 := by exact_mod_cast tot
+    rw [atot]
+    linarith [mul_le_mul_of_nonneg_left sqb (show 0≤(S:ℝ)+1 by positivity)]
+  apply (change_fourier_cutoff c0 c1 (by positivity) _ bd).trans
+  rw [h0,h1,inv_div,inv_div,← sub_div,abs_div,abs_of_pos qp,abs_sub_comm,abs_of_nonneg (sub_nonneg.mpr ord)]
+  have sq0 := Real.sq_sqrt (show 0≤(S:ℝ)+K by positivity)
+  have sq1 := Real.sq_sqrt (show 0≤(S:ℝ)+1+K by positivity)
+  have delta : Real.sqrt ((S:ℝ)+1+K)-Real.sqrt ((S:ℝ)+K) ≤ 1 := by
+    by_contra! bad
+    have p := mul_self_lt_mul_self (show 0≤Real.sqrt ((S:ℝ)+K)+1 by positivity)
+      (show Real.sqrt ((S:ℝ)+K)+1 < Real.sqrt ((S:ℝ)+1+K) by linarith)
+    nlinarith [Real.sqrt_nonneg ((S:ℝ)+K)]
+  change _ ≤ (1+Real.exp (η*K/2))/q
+  rw [← mul_div_assoc]
+  apply div_le_div_of_nonneg_right _ qp.le
+  simpa using mul_le_mul_of_nonneg_left delta (by positivity : 0≤1+Real.exp (η*K/2))
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+
+/-- Exact polar decomposition of the count statistic, with a signed
+frequency. This identity applies before taking expectations. -/
+theorem count_polar_form (A B : ℕ) (x : ℝ) :
+    (1+Complex.I*(x:ℂ))^A*(1-Complex.I*(x:ℂ))^B =
+    ((Real.sqrt (1+x^2):ℝ):ℂ)^(A+B) *
+      Complex.exp (((((A:ℝ)-B)*Real.arctan x:ℝ):ℂ)*Complex.I) := by
+  let R := Real.sqrt (1+x^2)
+  let v := Real.arctan x
+  have r : R≠0 := by dsimp [R]; positivity
+  have c : Real.cos v=1/R := Real.cos_arctan x
+  have s : Real.sin v=x/R := by simpa [v,R] using Real.sin_arctan x
+  have plus : 1+Complex.I*(x:ℂ)=(R:ℂ)*Complex.exp ((v:ℂ)*Complex.I) := by
+    apply Complex.ext <;> simp [Complex.mul_re,Complex.mul_im,Complex.exp_re,Complex.exp_im,c,s] <;> field_simp
+  have minus : 1-Complex.I*(x:ℂ)=(R:ℂ)*Complex.exp ((-v:ℝ)*Complex.I) := by
+    apply Complex.ext <;> simp [Complex.mul_re,Complex.mul_im,Complex.exp_re,Complex.exp_im,c,s] <;> field_simp
+  rw [plus,minus,mul_pow,mul_pow,pow_add,← Complex.exp_nat_mul,← Complex.exp_nat_mul]
+  rw [show (R:ℂ)^A * Complex.exp ((A:ℂ)*((v:ℂ)*Complex.I)) *
+       ((R:ℂ)^B * Complex.exp ((B:ℂ)*(((-v:ℝ):ℂ)*Complex.I))) =
+       ((R:ℂ)^A*(R:ℂ)^B)*(Complex.exp ((A:ℂ)*((v:ℂ)*Complex.I)) *
+       Complex.exp ((B:ℂ)*(((-v:ℝ):ℂ)*Complex.I))) by ring,← Complex.exp_add]
+  change _ = ((R:ℂ)^A*(R:ℂ)^B)*Complex.exp (((((A:ℝ)-B)*v:ℝ):ℂ)*Complex.I)
+  simp only [Complex.ofReal_mul,Complex.ofReal_sub,Complex.ofReal_neg,Complex.ofReal_natCast]
+  congr 2 <;> ring
+
+/-- At a fixed frequency, the two nonlinear add-one increments are
+opposites and depend only on the imaginary part of the old statistic. -/
+theorem count_real_add_one (A B : ℕ) (x : ℝ) :
+    let Z := fun a b : ℕ => (1+Complex.I*(x:ℂ))^a*(1-Complex.I*(x:ℂ))^b
+    (1-(Z (A+1) B).re)-(1-(Z A B).re) = x*(Z A B).im ∧
+    (1-(Z A (B+1)).re)-(1-(Z A B).re) = -x*(Z A B).im := by
+  intro Z
+  have p : Z (A+1) B=Z A B*(1+Complex.I*(x:ℂ)) := by dsimp [Z]; rw [pow_succ]; ring
+  have m : Z A (B+1)=Z A B*(1-Complex.I*(x:ℂ)) := by dsimp [Z]; rw [pow_succ]; ring
+  rw [p,m]
+  simp [Complex.mul_re,Complex.mul_im] <;> ring
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory Set
+
+private theorem arctan_reciprocal_error {x : ℝ} (hx : 0<x) :
+    0≤1/x-1/((1+x^2)*Real.arctan x) ∧
+    1/x-1/((1+x^2)*Real.arctan x) ≤ x := by
+  have v := Real.arctan_pos.mpr hx
+  have R := Real.sqrt_pos.mpr (show 0<1+x^2 by positivity)
+  have sqr := Real.sq_sqrt (show 0≤1+x^2 by positivity)
+  have low := mul_le_mul (Real.sin_le v.le) (Real.cos_le_one (Real.arctan x))
+    (Real.cos_arctan_pos x).le v.le
+  rw [Real.sin_arctan,Real.cos_arctan,mul_one,div_mul_div_comm,mul_one,← sq,sqr] at low
+  have high := Real.le_tan v.le (Real.arctan_lt_pi_div_two x)
+  rw [Real.tan_arctan] at high
+  have den : 0<1+x^2 := by positivity
+  constructor
+  · apply sub_nonneg.mpr
+    apply one_div_le_one_div_of_le hx
+    simpa [mul_comm] using (div_le_iff₀ den).mp low
+  · have d := one_div_le_one_div_of_le (mul_pos den v) (mul_le_mul_of_nonneg_left high den.le)
+    have eq : 1/x-1/((1+x^2)*x)=x/(1+x^2) := by field_simp; ring
+    have bounded : x/(1+x^2)≤x := (div_le_iff₀ den).mpr (by nlinarith [mul_nonneg hx.le (sq_nonneg x)])
+    linarith
+
+/-- Local approximation of the imaginary Fourier integrand by the derivative
+of a bounded sine integral. Its error vanishes linearly at zero. -/
+theorem count_sine_primitive_error (S : ℕ) (D : ℝ) {x E : ℝ} (hx : 0<x)
+    (cap : Real.exp ((S:ℝ)*x^2/2)≤E) :
+    |Real.sqrt (1+x^2)^S * Real.sin (D*Real.arctan x)/x -
+      D*Real.sinc (D*Real.arctan x)/(1+x^2)| ≤ ((S:ℝ)*E+1)*x := by
+  let v := Real.arctan x
+  let R := Real.sqrt (1+x^2)
+  let y := (S:ℝ)*x^2/2
+  have vp : 0<v := Real.arctan_pos.mpr hx
+  have yp : 0≤y := by dsimp [y]; positivity
+  have r1 : 1≤R := by dsimp [R]; exact Real.one_le_sqrt.mpr (by nlinarith [sq_nonneg x])
+  have e0 : 0≤E := (Real.exp_pos y).le.trans cap
+  have re : R^S≤Real.exp y := by
+    have h := pow_le_pow_left₀ (by positivity : 0≤1+x^2)
+      (by linarith [Real.add_one_le_exp (x^2)] : 1+x^2≤Real.exp (x^2)) S
+    have sr : (R^S)^2=(1+x^2)^S := by rw [← pow_mul,mul_comm S,pow_mul,Real.sq_sqrt (by positivity)]
+    have se : (Real.exp y)^2=Real.exp ((S:ℝ)*x^2) := by rw [← Real.exp_nat_mul]; congr 1; dsimp [y]; push_cast; ring
+    rw [← sr,← Real.exp_nat_mul,← se] at h
+    nlinarith only [h, pow_nonneg (by linarith : 0≤R) S, Real.exp_pos y]
+  have diff : R^S-1≤y*E := by
+    have h := mul_le_mul_of_nonneg_right (Real.add_one_le_exp (-y)) (Real.exp_pos y).le
+    rw [← Real.exp_add,neg_add_cancel,Real.exp_zero] at h
+    nlinarith only [h,re,mul_le_mul_of_nonneg_left cap yp]
+  have sinc : D*Real.sinc (D*v)=Real.sin (D*v)/v := by
+    by_cases d : D=0
+    · simp [d]
+    rw [Real.sinc_of_ne_zero (mul_ne_zero d vp.ne')]; field_simp
+  have err := arctan_reciprocal_error hx
+  have lo : 0≤R^S/x-1/((1+x^2)*v) := by
+    have h := div_le_div_of_nonneg_right (one_le_pow₀ r1 (n:=S)) hx.le
+    linarith [err.1]
+  have hi : R^S/x-1/((1+x^2)*v) ≤ ((S:ℝ)*E+1)*x := by
+    have z : (R^S-1)/x≤((S:ℝ)*E)*x := by
+      apply (div_le_iff₀ hx).mpr
+      dsimp [y] at diff
+      nlinarith only [diff,mul_nonneg yp e0,show 0≤(S:ℝ)*x^2*E by positivity]
+    rw [sub_div] at z
+    linarith [err.2]
+  change |R^S*Real.sin (D*v)/x-D*Real.sinc (D*v)/(1+x^2)|≤_
+  rw [sinc, show R^S*Real.sin (D*v)/x-Real.sin (D*v)/v/(1+x^2)=
+    Real.sin (D*v)*(R^S/x-1/((1+x^2)*v)) by rw [div_div, mul_comm v (1+x^2)]; ring,abs_mul,abs_of_nonneg lo]
+  exact (mul_le_of_le_one_left lo (Real.abs_sin_le_one _)).trans hi
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory Set
+
+private theorem partial_sine_integral_signed (R : ℝ) :
+    |∫ x in (0:ℝ)..R, Real.sinc x| ≤ 4 := by
+  rcases le_total 0 R with hp | hn
+  · exact partial_sine_integral R hp
+  have eq := intervalIntegral.integral_comp_neg (a:=0) (b:=-R) Real.sinc
+  simp only [Real.sinc_neg,neg_neg,neg_zero] at eq
+  rw [intervalIntegral.integral_symm,← eq]
+  simpa using partial_sine_integral (-R) (by linarith)
+
+/-- Uniform, signed-frequency bound on the normalized fixed-cutoff
+add-one integral. There is no factor depending on the count difference. -/
+theorem fixed_count_sine_bound (S : ℕ) (D : ℝ) {X : ℝ} (hX : 0≤X) :
+    |∫ x in (0:ℝ)..X, Real.sqrt (1+x^2)^S * Real.sin (D*Real.arctan x)/x| ≤
+      4 + ((S:ℝ)*Real.exp ((S:ℝ)*X^2/2)+1)*X^2 := by
+  let raw := fun x : ℝ => Real.sqrt (1+x^2)^S*Real.sin (D*Real.arctan x)/x
+  let ref := fun x : ℝ => D*Real.sinc (D*Real.arctan x)/(1+x^2)
+  let E := Real.exp ((S:ℝ)*X^2/2)
+  let C := (S:ℝ)*E+1
+  have C0 : 0≤C := by dsimp [C,E]; positivity
+  let F := fun u : ℝ => ∫ x in (0:ℝ)..u, Real.sinc x
+  have df (u : ℝ) : HasDerivAt F (Real.sinc u) u :=
+    intervalIntegral.integral_hasDerivAt_right (Real.continuous_sinc.intervalIntegrable _ _)
+      Real.continuous_sinc.aestronglyMeasurable.stronglyMeasurableAtFilter Real.continuous_sinc.continuousAt
+  have dr (x : ℝ) : HasDerivAt (fun x : ℝ => F (D*Real.arctan x)) (ref x) x := by
+    convert! (df _).comp x ((Real.hasDerivAt_arctan x).const_mul D) using 1 <;> dsimp [ref] <;> ring
+  have ct : Continuous ref := by
+    dsimp [ref]
+    exact (continuous_const.mul (Real.continuous_sinc.comp (continuous_const.mul Real.continuous_arctan))).div
+      (by fun_prop) (fun x => by positivity)
+  have ir : IntervalIntegrable ref volume 0 X := ct.intervalIntegrable 0 X
+  have fr := intervalIntegral.integral_eq_sub_of_hasDerivAt (a:=0) (b:=X) (fun x _ => dr x) ir
+  have refcap : |∫ x in (0:ℝ)..X, ref x| ≤ 4 := by
+    rw [fr]; simpa [F] using partial_sine_integral_signed (D*Real.arctan X)
+  change |∫ x in (0:ℝ)..X, raw x| ≤ 4+C*X^2
+  by_cases hraw : IntervalIntegrable raw volume 0 X
+  · have bound := intervalIntegral.norm_integral_le_of_norm_le_const (a:=0) (b:=X) (C:=C*X)
+      (f:=fun x => raw x-ref x) (by
+        intro x hx
+        rw [uIoc_of_le hX] at hx
+        have square := pow_le_pow_left₀ hx.1.le hx.2 2
+        have expo := Real.exp_le_exp.mpr (show (S:ℝ)*x^2/2≤S*X^2/2 by
+          linarith [mul_le_mul_of_nonneg_left square (Nat.cast_nonneg (α:=ℝ) S)])
+        rw [Real.norm_eq_abs]
+        exact (count_sine_primitive_error S D hx.1 expo).trans (mul_le_mul_of_nonneg_left hx.2 C0))
+    rw [Real.norm_eq_abs,intervalIntegral.integral_sub hraw ir,sub_zero,abs_of_nonneg hX] at bound
+    have tri := abs_add_le ((∫ x in (0:ℝ)..X, raw x)-(∫ x in (0:ℝ)..X, ref x)) (∫ x in (0:ℝ)..X, ref x)
+    rw [sub_add_cancel] at tri
+    nlinarith only [tri,refcap,bound]
+  · rw [intervalIntegral.integral_undef hraw,abs_zero]; positivity
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory
+
+/-- Increment of the observed Fourier integral at the old cutoff. Either
+coordinate can increase; the bound is uniform over both counts. -/
+theorem fixed_cutoff_add_one (A B : ℕ) {k K η : ℝ} (hk : 0<k) (hK : 1≤K)
+    (hη : 0<η) :
+    let n := (A:ℝ)+B
+    let T := k*Real.sqrt (η*K/(n+K))
+    let J := fun a b : ℕ => ∫ t in (0:ℝ)..T,
+      (1-((1+Complex.I*((t/k:ℝ):ℂ))^a*(1-Complex.I*((t/k:ℝ):ℂ))^b).re)/t^2
+    let C := (4+η*K*Real.exp (η*K/2))/k
+    |J (A+1) B-J A B| ≤ C ∧ |J A (B+1)-J A B| ≤ C := by
+  intro n T J C
+  let X := Real.sqrt (η*K/(n+K))
+  let D := (A:ℝ)-B
+  let Z := fun (a b : ℕ) (x : ℝ) => (1+Complex.I*(x:ℂ))^a*(1-Complex.I*(x:ℂ))^b
+  let g := fun x : ℝ => Real.sqrt (1+x^2)^(A+B)*Real.sin (D*Real.arctan x)/x
+  have K0 : 0<K := by linarith
+  have n0 : 0≤n := by dsimp [n]; positivity
+  have den : 0<n+K := by positivity
+  have x0 : 0≤X := Real.sqrt_nonneg _
+  have xs : X^2=η*K/(n+K) := Real.sq_sqrt (by positivity)
+  have mass : (n+K)*X^2=η*K := by rw [xs]; field_simp
+  have ns : n*X^2≤η*K := by nlinarith only [mass,mul_nonneg K0.le (sq_nonneg X)]
+  let E := Real.exp (η*K/2)
+  have e1 : 1≤E := Real.one_le_exp (by positivity)
+  have small := fixed_count_sine_bound (A+B) D x0
+  rw [Nat.cast_add] at small
+  change |∫ x in (0:ℝ)..X, g x| ≤ 4+(n*Real.exp (n*X^2/2)+1)*X^2 at small
+  have cap : |∫ x in (0:ℝ)..X, g x| ≤ 4+η*K*E := by
+    have ex := Real.exp_le_exp.mpr (show n*X^2/2≤η*K/2 by linarith)
+    have q1 := mul_le_mul_of_nonneg_left ex (mul_nonneg n0 (sq_nonneg X))
+    have q2 : 1≤K*E := one_le_mul_of_one_le_of_one_le hK e1
+    have q3 := mul_le_mul_of_nonneg_right q2 (sq_nonneg X)
+    have e := congrArg (fun z : ℝ => z*E) mass
+    dsimp [E] at *
+    nlinarith only [small,q1,q3,e]
+  have imag (x : ℝ) : (Z A B x).im=Real.sqrt (1+x^2)^(A+B)*Real.sin (D*Real.arctan x) := by
+    rw [show Z A B x=_ from count_polar_form A B x,← Complex.ofReal_pow]
+    simp only [Complex.mul_im,Complex.ofReal_re,Complex.ofReal_im,zero_mul,add_zero,Complex.exp_ofReal_mul_I_im,D]
+  let M := fun t : ℝ => (Z A B (t/k)).im/(k*t)
+  have scale : (∫ t in (0:ℝ)..T, M t)=(∫ x in (0:ℝ)..X, g x)/k := by
+    have eq (t : ℝ) : M t=g (t/k)/k^2 := by
+      dsimp only [M,g]; rw [imag]; by_cases ht : t=0
+      · simp [ht]
+      · field_simp
+    simp_rw [eq]
+    rw [intervalIntegral.integral_div,intervalIntegral.integral_comp_div g hk.ne',smul_eq_mul,zero_div]
+    change k*(∫ x in (0:ℝ)..k*X/k, g x)/k^2=_
+    rw [mul_div_cancel_left₀ _ hk.ne']; field_simp
+  have uniform : |∫ t in (0:ℝ)..T, M t|≤C := by
+    rw [scale,abs_div,abs_of_pos hk]; exact div_le_div_of_nonneg_right cap hk.le
+  have h (a b : ℕ) (e : ℝ) (inc : ∀ x, (1-(Z a b x).re)-(1-(Z A B x).re)=e*x*(Z A B x).im) :
+      J a b-J A B=e*(∫ t in (0:ℝ)..T, M t) := by
+    dsimp only [J]
+    rw [← intervalIntegral.integral_sub (positivePart_integrand_integrable a b hk.ne' 0 T)
+      (positivePart_integrand_integrable A B hk.ne' 0 T),← intervalIntegral.integral_const_mul]
+    apply intervalIntegral.integral_congr
+    intro t _
+    dsimp only
+    rw [← sub_div,show (1-((1+Complex.I*((t/k:ℝ):ℂ))^a*(1-Complex.I*((t/k:ℝ):ℂ))^b).re)-
+      (1-((1+Complex.I*((t/k:ℝ):ℂ))^A*(1-Complex.I*((t/k:ℝ):ℂ))^B).re)=_ from inc (t/k)]
+    dsimp only [M]
+    by_cases ht : t=0
+    · simp [ht]
+    · field_simp
+  constructor
+  · rw [h (A+1) B 1 (fun x => by simpa [Z] using (count_real_add_one A B x).1),one_mul]
+    exact uniform
+  · rw [h A (B+1) (-1) (fun x => by simpa [Z] using (count_real_add_one A B x).2),neg_one_mul,abs_neg]
+    exact uniform
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory
+
+/-- Untapered count estimator, evaluated at the cutoff of the observed pair. -/
+noncomputable def rawPositivePart (k K η : ℝ) (A B : ℕ) : ℝ :=
+  ((B:ℝ)-A)/(2*k)+(∫ t in (0:ℝ)..k*Real.sqrt (η*K/((A:ℝ)+B+K)),
+    (1-((1+Complex.I*((t/k:ℝ):ℂ))^A*(1-Complex.I*((t/k:ℝ):ℂ))^B).re)/t^2)/Real.pi
+
+/-- Pathwise bounded differences for the *whole* untapered estimator:
+both the counts in the numerator and the observed cutoff change. -/
+theorem rawPositivePart_add_one (A B : ℕ) {k K η : ℝ} (hk : 0<k) (hK : 1≤K) (hη : 0<η) :
+    let E := Real.exp (η*K/2)
+    let L := 1/(2*k)+((4+η*K*E)/k+(1+E)/(k*Real.sqrt (η*K)))/Real.pi
+    |rawPositivePart k K η (A+1) B-rawPositivePart k K η A B| ≤ L ∧
+    |rawPositivePart k K η A (B+1)-rawPositivePart k K η A B| ≤ L := by
+  intro E L
+  let T := fun n : ℝ => k*Real.sqrt (η*K/(n+K))
+  let n := (A:ℝ)+B
+  let f := fun (a b : ℕ) (t : ℝ) =>
+    (1-((1+Complex.I*((t/k:ℝ):ℂ))^a*(1-Complex.I*((t/k:ℝ):ℂ))^b).re)/t^2
+  let J := fun a b : ℕ => ∫ t in (0:ℝ)..T n, f a b t
+  have fixed := fixed_cutoff_add_one A B hk hK hη
+  have both (a b : ℕ) (total : a+b=A+B+1)
+      (linear : |((b:ℝ)-a)-((B:ℝ)-A)|=1)
+      (term : |J a b-J A B|≤(4+η*K*E)/k) :
+      |rawPositivePart k K η a b-rawPositivePart k K η A B|≤L := by
+    have sum : (a:ℝ)+b=n+1 := by dsimp [n]; exact_mod_cast total
+    let M := ∫ t in T n..T (n+1), f a b t
+    have cost : |M|≤(1+E)/(k*Real.sqrt (η*K)) := by
+      have c := add_one_cutoff_error a b (A+B) total hk hK hη
+      simpa only [Nat.cast_add] using c
+    have split : (∫ t in (0:ℝ)..T (n+1), f a b t)=J a b+M :=
+      (intervalIntegral.integral_add_adjacent_intervals (positivePart_integrand_integrable a b hk.ne' _ _)
+        (positivePart_integrand_integrable a b hk.ne' _ _)).symm
+    change |((b:ℝ)-a)/(2*k)+(∫ t in (0:ℝ)..T ((a:ℝ)+b), f a b t)/Real.pi-
+      (((B:ℝ)-A)/(2*k)+J A B/Real.pi)|≤L
+    rw [sum,split,show ((b:ℝ)-a)/(2*k)+(J a b+M)/Real.pi-(((B:ℝ)-A)/(2*k)+J A B/Real.pi)=
+      (((b:ℝ)-a)-((B:ℝ)-A))/(2*k)+((J a b-J A B)+M)/Real.pi by ring]
+    apply (abs_add_le _ _).trans
+    rw [abs_div,linear,abs_of_pos (mul_pos (by norm_num) hk),abs_div,abs_of_pos Real.pi_pos]
+    exact add_le_add le_rfl (div_le_div_of_nonneg_right ((abs_add_le _ _).trans (add_le_add term cost)) Real.pi_pos.le)
+  constructor
+  · exact both _ _ (by omega) (by push_cast; ring_nf; norm_num) fixed.1
+  · exact both _ _ (by omega) (by push_cast; ring_nf; norm_num) fixed.2
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory
+
+private noncomputable def clippedTaper (x : ℝ) : ℝ := max 0 (min 1 (3-x))
+
+private theorem taper_near (x y : ℝ) : |clippedTaper x-clippedTaper y|≤|x-y| := by
+  unfold clippedTaper
+  apply (abs_max_sub_max_le_max _ _ _ _).trans
+  apply max_le
+  · simp
+  apply (abs_min_sub_min_le_max _ _ _ _).trans
+  apply max_le
+  · simp
+  rw [show 3-x-(3-y)=-(x-y) by ring,abs_neg]
+
+private theorem taper_zero {x : ℝ} (h : 3≤x) : clippedTaper x=0 :=
+  max_eq_left ((min_le_right _ _).trans (by linarith))
+
+private theorem taper_change_budget (a b : ℝ) (ha : 0≤a) (hb : 1≤b) :
+    |clippedTaper ((a+1)/b)-clippedTaper (a/b)| *(a+b)≤21 ∧
+    |clippedTaper (a/(b+1))-clippedTaper (a/b)| *(a+b)≤21 := by
+  have b0 : 0<b := by linarith
+  have b1 : 0<b+1 := by linarith
+  by_cases outside : 3*(b+1)≤a
+  · have old : 3≤a/b := (le_div_iff₀ b0).mpr (by linarith)
+    have inner : 3≤(a+1)/b := (le_div_iff₀ b0).mpr (by linarith)
+    have outer : 3≤a/(b+1) := (le_div_iff₀ b1).mpr outside
+    norm_num [taper_zero old,taper_zero inner,taper_zero outer]
+  have size : a+b≤7*b := by linarith
+  have both {z : ℝ} (h : |z-a/b|≤3/b) : |clippedTaper z-clippedTaper (a/b)| *(a+b)≤21 := by
+    have p := mul_le_mul ((taper_near z (a/b)).trans h) size (by linarith) (by positivity)
+    exact p.trans_eq (by field_simp <;> norm_num)
+  constructor
+  · apply both
+    rw [← sub_div,show a+1-a=1 by ring,abs_div,abs_one,abs_of_pos b0]
+    gcongr <;> norm_num
+  · apply both
+    rw [abs_sub_comm,abs_of_nonneg (sub_nonneg.mpr (div_le_div_of_nonneg_left ha b0 (by linarith)))]
+    rw [show a/b-a/(b+1)=(a/(b+1))/b by field_simp; ring]
+    apply div_le_div_of_nonneg_right _ b0.le
+    exact (div_le_iff₀ b1).mpr (le_of_not_ge outside)
+
+private theorem raw_size (A B : ℕ) {k K η : ℝ} (hk : 0<k) (hK : 0<K) (hη : 0<η) :
+    let U := (1+(2+Real.exp (η*K/2))/Real.pi)/k
+    |rawPositivePart k K η A B|≤U*((A:ℝ)+B+K) := by
+  intro U
+  let n := (A:ℝ)+B
+  let J := ∫ t in (0:ℝ)..k*Real.sqrt (η*K/(n+K)),
+    (1-((1+Complex.I*((t/k:ℝ):ℂ))^A*(1-Complex.I*((t/k:ℝ):ℂ))^B).re)/t^2
+  have h := empirical_fourier_magnitude A B hk hK hη
+  change |J|≤(2+Real.exp (η*K/2))*((n+K)/k) at h
+  have ab : |(B:ℝ)-A|≤n+K := by dsimp [n]; apply abs_le.mpr; constructor <;> linarith [Nat.cast_nonneg (α:=ℝ) A,Nat.cast_nonneg (α:=ℝ) B]
+  change |((B:ℝ)-A)/(2*k)+J/Real.pi|≤U*(n+K)
+  apply (abs_add_le _ _).trans
+  rw [abs_div,abs_of_pos (mul_pos (by norm_num) hk),abs_div,abs_of_pos Real.pi_pos]
+  have first : |(B:ℝ)-A|/(2*k)≤(n+K)/k := by
+    rw [div_le_div_iff₀ (by positivity) hk]; nlinarith [mul_le_mul_of_nonneg_right ab hk.le, mul_nonneg (show 0≤n+K by dsimp [n]; positivity) hk.le]
+  apply (add_le_add first (div_le_div_of_nonneg_right h Real.pi_pos.le)).trans_eq
+  dsimp [U]; ring
+
+/-- Uniform pathwise bounds for both add-one differences of the implemented
+estimator, including the exceptional jump from zero to one outer observation. -/
+theorem positivePartEstimate_add_one (A B : ℕ) {k K η : ℝ} (hk : 0<k) (hK : 1≤K) (hη : 0<η) :
+    let E := Real.exp (η*K/2)
+    let U := (1+(2+E)/Real.pi)/k
+    let L := 1/(2*k)+((4+η*K*E)/k+(1+E)/(k*Real.sqrt (η*K)))/Real.pi
+    let C := L+21*U+4*U*(1+K)
+    |positivePartEstimate k K η (A+1) B-positivePartEstimate k K η A B|≤C ∧
+    |positivePartEstimate k K η A (B+1)-positivePartEstimate k K η A B|≤C := by
+  intro E U L C
+  have K0 : 0<K := by linarith
+  have U0 : 0≤U := by dsimp [U,E]; positivity
+  have L0 : 0≤L := by dsimp [L,E]; positivity
+  have extra : 0≤4*U*(1+K) := by positivity
+  have C0 : 0≤C := by dsimp [C]; positivity
+  let n := (A:ℝ)+B+K
+  let w := fun a b : ℕ => clippedTaper ((a:ℝ)/((b:ℝ)+K))
+  let G := rawPositivePart k K η
+  have old : |G A B|≤U*n := raw_size A B hk K0 hη
+  have raw := rawPositivePart_add_one A B hk hK hη
+  have wbd := taper_change_budget (A:ℝ) ((B:ℝ)+K) (Nat.cast_nonneg _) (by linarith [Nat.cast_nonneg (α:=ℝ) B])
+  by_cases z : B=0
+  · subst B
+    rw [positivePartEstimate_zero K0 (Or.inl rfl),positivePartEstimate_zero K0 (Or.inl rfl),sub_zero,abs_zero,sub_zero]
+    refine ⟨C0,?_⟩
+    have h := positivePart_outer_envelope A 1 hk K0 hη
+    simp only [Nat.cast_one] at h
+    apply h.trans
+    split_ifs <;> dsimp [C,U,E] at * <;>
+      nlinarith [show 4*(1+(2+Real.exp (η*K/2))/Real.pi)/k=4*((1+(2+Real.exp (η*K/2))/Real.pi)/k) by ring]
+  have rep (a b : ℕ) (hb : b≠0) : positivePartEstimate k K η a b=w a b*G a b := by
+    simp only [positivePartEstimate,if_neg hb]; rfl
+  have bound (a b : ℕ) (hb : b≠0) (r : |G a b-G A B|≤L) (c : |w a b-w A B| *n≤21) :
+      |positivePartEstimate k K η a b-positivePartEstimate k K η A B|≤C := by
+    rw [rep a b hb,rep A B z,show w a b*G a b-w A B*G A B=
+      w a b*(G a b-G A B)+(w a b-w A B)*G A B by ring]
+    apply (abs_add_le _ _).trans
+    rw [abs_mul,abs_mul]
+    have w0 : 0≤w a b := le_max_left _ _
+    have w1 : w a b≤1 := max_le (by norm_num) (min_le_left _ _)
+    rw [abs_of_nonneg w0]
+    have x := (mul_le_of_le_one_left (abs_nonneg _) w1).trans r
+    have y := mul_le_mul_of_nonneg_left old (abs_nonneg (w a b-w A B))
+    have q := mul_le_mul_of_nonneg_right c U0
+    dsimp [C]; nlinarith only [x,y,q,extra]
+  constructor
+  · apply bound _ _ z raw.1
+    simpa [w,n,add_assoc] using wbd.1
+  · apply bound _ _ (by omega) raw.2
+    simpa [w,n,add_assoc,add_comm,add_left_comm] using wbd.2
+end CriticalSliced.PoissonBlock
