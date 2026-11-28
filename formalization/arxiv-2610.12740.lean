@@ -37,6 +37,7 @@ import Mathlib.Data.Fin.Tuple.Basic
 import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Data.Finset.Max
+import Mathlib.Analysis.Complex.ExponentialBounds
 
 /-!
 # Intermediate theorems on critical sliced Wasserstein risk
@@ -2572,3 +2573,65 @@ theorem transportPower_one_eq_cdf (P Q : Measure ℝ) [IsProbabilityMeasure P] [
     exact cdf_gap_lt_crossings γ.val Prod.fst Prod.snd t
 
 end TranLayer
+
+
+/-! A geometric choice of the number of blocks gives logarithmic matching
+degree and satisfies both fixed-sample comparison inequalities explicitly. -/
+namespace CriticalSliced.Blocks
+open Finset CriticalSliced.FixedSample
+
+private theorem dyadic_growth (l : ℕ) (hl : 16 ≤ l) : 1600*l ≤ 3*2^l := by
+  induction l,hl using Nat.le_induction with
+  | base => decide
+  | succ j hj ih =>
+    calc
+      1600*(j+1) ≤ 2*(1600*j) := by omega
+      _ ≤ 2*(3*2^j) := Nat.mul_le_mul_left 2 ih
+      _ = _ := by rw [pow_succ]; ring
+
+theorem calibration (l : ℕ) (hl : 16 ≤ l) :
+    (4^l : ℝ) * (2*Real.sqrt ((Real.exp (1/8)/8)^(8*l))) ≤ 1/4 ∧
+    2*Real.sqrt (4^l : ℝ) ≤ 4^l*(3/(25*(8*l):ℝ))/4 := by
+  let x := (2:ℝ)^l
+  have hx : 0 < x := by dsimp [x]; positivity
+  have four : (4:ℝ)^l=x^2 := by
+    dsimp [x]; rw [← pow_mul, Nat.mul_comm, pow_mul]; norm_num
+  have growth' : 1600*(l:ℝ) ≤ 3*x := by
+    dsimp [x]; exact_mod_cast dyadic_growth l hl
+  have hl' : (16:ℝ) ≤ (l:ℝ) := by exact_mod_cast hl
+  have large : 4 ≤ x := by linarith
+  have ex : Real.exp (1/8)/8 ≤ 1/2 := by
+    linarith [(Real.exp_le_exp.mpr (show (1:ℝ)/8 ≤ 1 by norm_num)).trans_lt Real.exp_one_lt_three]
+  have p : (Real.exp (1/8)/8)^(8*l) ≤ (1/x^4)^2 := by
+    calc
+      _ ≤ (1/2:ℝ)^(8*l) := pow_le_pow_left₀ (by positivity) ex _
+      _ = _ := by dsimp [x]; rw [one_div,inv_pow,one_div,inv_pow,← pow_mul,← pow_mul]; congr 2; omega
+  have root : Real.sqrt ((Real.exp (1/8)/8)^(8*l)) ≤ 1/x^4 :=
+    (Real.sqrt_le_sqrt p).trans_eq (Real.sqrt_sq (by positivity))
+  rw [four,Real.sqrt_sq hx.le]
+  constructor
+  · calc
+      _ ≤ x^2*(2*(1/x^4)) := by gcongr
+      _ = 2/x^2 := by field_simp
+      _ ≤ 1/4 := by
+        rw [div_le_div_iff₀ (sq_pos_of_pos hx) (by norm_num)]
+        nlinarith only [mul_self_le_mul_self (by norm_num : (0:ℝ) ≤ 4) large]
+  · have lp : 0 < (l:ℝ) := by linarith
+    field_simp
+    nlinarith only [growth']
+
+theorem calibrated_two_sample_lower {γ : Type*} [Fintype γ] (N l : ℕ) (hl : 16 ≤ l)
+    (ω δ : Fin (4^l) → ℝ) (hω : ∀ i, 0 < ω i) (hsum : ∑ i, ω i ≤ 1)
+    (hδ : ∀ i, 0 ≤ δ i) (hsmall : ∀ i, δ i ≤ ω i/2)
+    (hscale : ∀ i, (N:ℝ)*(4*(δ i)^2/ω i) ≤ (8*l:ℝ)/64)
+    (A : ℝ) (hA : 0 ≤ A) (Q : γ → ℝ) (hQ : ∀ y, 0 ≤ Q y) (hQ1 : ∑ y, Q y=1)
+    (T : (Fin N → Outcome (4^l)) → γ → ℝ) :
+    ∃ u : Fin (4^l) → ℝ, (∀ i, |u i| ≤ 1) ∧
+      3*A*(4^l)/(100*(8*l):ℝ) ≤ ∑ x, ∑ y,
+        wordMass N (mass ω δ u) x * Q y * |T x y - A*(∑ i, |u i|)| := by
+  obtain ⟨h₁,h₂⟩ := calibration l hl
+  have pos : 0 < 8*l := by omega
+  simpa using two_sample_minimax_lower N (8*l) (4^l) pos ω δ hω hsum hδ hsmall
+    (by simpa using hscale) A hA (by simpa using h₁) (by simpa using h₂) Q hQ hQ1 T
+
+end CriticalSliced.Blocks
