@@ -2858,3 +2858,228 @@ theorem slicedPower_axis_factor (p : ℝ) (hp : 0 < p) (v : Point d)
   unfold project
   fun_prop
 end TranAtomicAxis
+
+namespace TranLayer
+open MeasureTheory Set OMA.S_arxiv_2610_12740
+open scoped ENNReal
+
+/-- Every increasing joint parametrization computes the exact upstream cost,
+including p=1 and laws with point masses. -/
+theorem transport_of_ordered {Ω : Type*} [LinearOrder Ω] [MeasurableSpace Ω]
+    (μ : Measure Ω) [IsProbabilityMeasure μ] {X Y : Ω → ℝ}
+    (hx : Monotone X) (hy : Monotone Y) (mx : Measurable X) (my : Measurable Y)
+    {p : ℝ} (hp : 1 ≤ p) :
+    transportPower p (μ.map X) (μ.map Y) = ∫⁻ z, (ENNReal.ofReal |X z-Y z|)^p ∂μ := by
+  letI := Measure.isProbabilityMeasure_map mx.aemeasurable (μ := μ)
+  letI := Measure.isProbabilityMeasure_map my.aemeasurable (μ := μ)
+  rcases hp.eq_or_lt with e|h
+  · subst p
+    rw [transportPower_one_eq_cdf]
+    simp_rw [ENNReal.rpow_one]
+    rw [absolute_cost_crossings μ mx my]
+    apply lintegral_congr
+    intro t
+    rw [cdfLaw μ mx,cdfLaw μ my,cdf_gap_eq_crossings μ hx hy mx my]
+  · rw [transportPower_eq_marginalHinges _ _ h,factorCost μ X Y h,monotoneTransportLayer μ hx hy mx my h]
+    simp only [hinge_map μ X Y mx my,hinge_map μ Y X my mx]
+
+end TranLayer
+
+namespace TranAtomicAxis
+open MeasureTheory OMA.S_arxiv_2610_12740
+open scoped ENNReal
+abbrev BlockRank (n : ℕ) := Fin n ×ₗ Fin 3
+
+private noncomputable def blockMap {n : ℕ} (lo hi : Fin n → ℝ) (side : Fin n → Bool)
+    (z : BlockRank n) : ℝ :=
+  let j := (ofLex z).1
+  let s := (ofLex z).2
+  if s=0 then lo j else if s=2 then hi j else if side j then hi j else lo j
+
+private theorem blockMap_monotone {n : ℕ} (lo hi : Fin n → ℝ) (side : Fin n → Bool)
+    (within : ∀ j, lo j ≤ hi j) (between : ∀ i j, i<j → hi i ≤ lo j) :
+    Monotone (blockMap lo hi side) := by
+  intro x y h
+  rcases Prod.Lex.le_iff.mp h with h|⟨e,h⟩
+  · dsimp only [blockMap]
+    split_ifs <;> first | exact between _ _ h | exact (within _).trans (between _ _ h) |
+      exact (between _ _ h).trans (within _) | exact ((within _).trans (between _ _ h)).trans (within _)
+  · unfold blockMap
+    simp only [e]
+    generalize (ofLex x).2 = s' at *
+    generalize (ofLex y).2 = t' at *
+    fin_cases s' <;> fin_cases t' <;> simp_all <;> split_ifs <;> simp_all
+
+/-- An ordered block coupling has three labels per block: shared left mass,
+crossing mass and shared right mass. Only the crossing label contributes. -/
+theorem separated_block_cost {n : ℕ} (lo hi : Fin n → ℝ) (side : Fin n → Bool)
+    (within : ∀ j, lo j ≤ hi j) (between : ∀ i j, i<j → hi i ≤ lo j)
+    (w : Fin n → Fin 3 → ℝ≥0∞) (hw : ∑ j, ∑ t, w j t = 1) {p : ℝ} (hp : 1 ≤ p) :
+    letI : MeasurableSpace (BlockRank n) := ⊤
+    let μ : Measure (BlockRank n) := Measure.sum (fun j => Measure.sum (fun t =>
+      w j t • Measure.dirac (toLex (j,t))))
+    transportPower p (μ.map (blockMap lo hi side)) (μ.map (blockMap lo hi (fun j => !(side j)))) =
+      ∑ j, w j 1 * (ENNReal.ofReal (hi j-lo j))^p := by
+  letI : MeasurableSpace (BlockRank n) := ⊤
+  intro μ
+  haveI : MeasurableSingletonClass (BlockRank n) := ⟨fun _ => trivial⟩
+  haveI : IsProbabilityMeasure μ := ⟨by simp [μ,hw]⟩
+  rw [TranLayer.transport_of_ordered μ (blockMap_monotone _ _ _ within between)
+    (blockMap_monotone _ _ _ within between) (measurable_of_countable _) (measurable_of_countable _) hp]
+  simp only [μ,lintegral_sum_measure,tsum_fintype,lintegral_smul_measure,lintegral_dirac,
+    smul_eq_mul]
+  apply Finset.sum_congr rfl
+  intro j _
+  have a := abs_of_nonneg (sub_nonneg.mpr (within j))
+  have b := abs_of_nonpos (sub_nonpos.mpr (within j))
+  have pp : 0 < p := by linarith
+  cases h : side j <;> simp [Fin.sum_univ_succ,blockMap,h,a,b,neg_sub,ENNReal.zero_rpow_of_pos pp]
+end TranAtomicAxis
+
+namespace TranAtomicAxis
+open MeasureTheory OMA.S_arxiv_2610_12740
+open scoped ENNReal
+/-- Each block has total weight m and left endpoint weight a. -/
+noncomputable def blockLaw {n : ℕ} (lo hi m a : Fin n → ℝ) : Measure ℝ :=
+  Measure.sum fun j => ENNReal.ofReal (a j) • Measure.dirac (lo j) +
+    ENNReal.ofReal (m j-a j) • Measure.dirac (hi j)
+
+private noncomputable def splitWeight (m a b : ℝ) (i : Fin 3) : ℝ≥0∞ :=
+  ENNReal.ofReal (if i=0 then min a b else if i=2 then m-max a b else |a-b|)
+
+private theorem splitWeight_sum {m a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b)
+    (am : a ≤ m) (bm : b ≤ m) : ∑ t, splitWeight m a b t=ENNReal.ofReal m := by
+  rcases le_total a b with h|h
+  · simp [Fin.sum_univ_succ,splitWeight,min_eq_left h,max_eq_right h,
+      abs_of_nonpos (sub_nonpos.mpr h),← ENNReal.ofReal_add,ha,hb,sub_nonneg.mpr bm,
+      neg_sub,sub_nonneg.mpr h,add_assoc]
+    rw [← ENNReal.ofReal_add ha (sub_nonneg.mpr am)]; congr 1; ring
+  · simp [Fin.sum_univ_succ,splitWeight,min_eq_right h,max_eq_left h,
+      abs_of_nonneg (sub_nonneg.mpr h),← ENNReal.ofReal_add,ha,hb,sub_nonneg.mpr am,
+      sub_nonneg.mpr h,add_assoc]
+    rw [← ENNReal.ofReal_add hb (sub_nonneg.mpr bm)]; congr 1; ring
+
+private theorem collapse_three (l h m a b : ℝ) (ha : 0 ≤ a) (hb : 0 ≤ b)
+    (am : a ≤ m) (bm : b ≤ m) (s : Bool)
+    (pick : (s=true → a ≤ b) ∧ (s=false → b ≤ a)) :
+    (ENNReal.ofReal (min a b) • Measure.dirac l +
+      (ENNReal.ofReal |a-b| • Measure.dirac (if s then h else l) +
+       ENNReal.ofReal (m-max a b) • Measure.dirac h)) =
+      ENNReal.ofReal a • Measure.dirac l + ENNReal.ofReal (m-a) • Measure.dirac h := by
+  cases s with
+  | true =>
+    have e := pick.1 rfl
+    simp only [ite_true,min_eq_left e,max_eq_right e,abs_of_nonpos (sub_nonpos.mpr e),neg_sub]
+    rw [← add_smul,← ENNReal.ofReal_add (sub_nonneg.mpr e) (sub_nonneg.mpr bm)]
+    congr 3 <;> ring
+  | false =>
+    have e := pick.2 rfl
+    simp only [Bool.false_eq_true,if_false,min_eq_right e,max_eq_left e,abs_of_nonneg (sub_nonneg.mpr e)]
+    rw [← add_assoc,← add_smul,← ENNReal.ofReal_add hb (sub_nonneg.mpr e)]
+    congr 3 <;> ring
+
+/-- Exact cost of the finite separated two-atom blocks for every real p ≥ 1.
+The two laws may have arbitrary signed imbalances and identical total
+mass per block. -/
+theorem transportPower_blockLaw {n : ℕ} (lo hi m a b : Fin n → ℝ)
+    (within : ∀ j, lo j ≤ hi j) (between : ∀ i j, i<j → hi i ≤ lo j)
+    (ha : ∀ j, 0 ≤ a j) (hb : ∀ j, 0 ≤ b j) (am : ∀ j, a j ≤ m j)
+    (bm : ∀ j, b j ≤ m j) (total : ∑ j, m j = 1) {p : ℝ} (hp : 1 ≤ p) :
+    transportPower p (blockLaw lo hi m a) (blockLaw lo hi m b) =
+      ∑ j, ENNReal.ofReal |a j-b j| * (ENNReal.ofReal (hi j-lo j))^p := by
+  classical
+  let w := fun j => splitWeight (m j) (a j) (b j)
+  let side := fun j => decide (a j ≤ b j)
+  have hw : ∑ j, ∑ t, w j t=1 := by
+    simp only [w,splitWeight_sum (ha _) (hb _) (am _) (bm _)]
+    rw [← ENNReal.ofReal_sum_of_nonneg (fun j _ => (ha j).trans (am j)),total,ENNReal.ofReal_one]
+  letI : MeasurableSpace (BlockRank n) := ⊤
+  haveI : MeasurableSingletonClass (BlockRank n) := ⟨fun _ => trivial⟩
+  let μ : Measure (BlockRank n) := Measure.sum (fun j => Measure.sum (fun t =>
+    w j t • Measure.dirac (toLex (j,t))))
+  have collapse (x y : Fin n → ℝ) (s : Fin n → Bool) (hx : ∀ j, 0 ≤ x j) (hy : ∀ j, 0 ≤ y j)
+      (xm : ∀ j, x j ≤ m j) (ym : ∀ j, y j ≤ m j)
+      (weights : ∀ i t, w i t=splitWeight (m i) (x i) (y i) t)
+      (pick : ∀ j, (s j=true → x j≤y j) ∧ (s j=false → y j≤x j)) :
+      μ.map (blockMap lo hi s)=blockLaw lo hi m x := by
+    have meas : Measurable (blockMap lo hi s) := measurable_of_countable _
+    simp only [μ,Measure.map_sum meas.aemeasurable,Measure.map_smul,Measure.map_dirac' meas,blockLaw]
+    congr 1
+    funext j
+    rw [Measure.sum_fintype]
+    have he := collapse_three (lo j) (hi j) (m j) (x j) (y j) (hx j) (hy j) (xm j) (ym j) (s j) (pick j)
+    cases hs : s j <;> simp [Fin.sum_univ_succ,weights,splitWeight,blockMap,hs] at he ⊢ <;> exact he
+  have left := collapse a b side ha hb am bm (fun _ _ => rfl) (by
+    intro j; simp [side]; exact le_of_lt)
+  have right := collapse b a (fun j => !(side j)) hb ha bm am (by
+    intro i t; simp [w,splitWeight,min_comm,max_comm,abs_sub_comm]) (by
+    intro j; simp [side]; exact le_of_lt)
+  have cost := separated_block_cost lo hi side within between w hw hp
+  change transportPower p (μ.map _) (μ.map _) = _ at cost
+  rw [left,right] at cost
+  simpa [w,splitWeight] using cost
+end TranAtomicAxis
+
+
+namespace TranAtomicAxis
+open MeasureTheory OMA.S_arxiv_2610_12740 CriticalSliced.Blocks
+open scoped ENNReal
+private noncomputable def blockLocation {n : ℕ} (lo hi : Fin n → ℝ) : Outcome n → ℝ
+  | none => 0
+  | some (j,s) => if s then hi j else lo j
+
+private theorem anchored_law {n : ℕ} (lo hi m δ u : Fin n → ℝ)
+    (h : ∑ x, ENNReal.ofReal (mass m δ u x)=1) :
+    (radialLaw (fun x => ENNReal.ofReal (mass m δ u x)) h (blockLocation lo hi) : Measure ℝ) =
+      blockLaw (Fin.cons 0 lo) (Fin.cons 0 hi) (Fin.cons (1-∑ j,m j) m)
+        (Fin.cons (1-∑ j,m j) (fun j => m j/2-δ j*u j)) := by
+  change (Measure.sum _ : Measure ℝ)=Measure.sum _
+  simp only [Measure.sum_fintype,Fintype.sum_option,Fintype.sum_prod_type,Fintype.sum_bool,
+    Fin.sum_univ_succ,Fin.cons_zero,Fin.cons_succ,sub_self,ENNReal.ofReal_zero,zero_smul,add_zero]
+  simp only [mass,blockLocation,if_true,Bool.false_eq_true,if_false,one_mul,neg_one_mul,neg_mul,← sub_eq_add_neg]
+  congr 1
+  apply Finset.sum_congr rfl
+  intro i _
+  rw [add_comm]
+  have e : m i-(m i/2-δ i*u i)=m i/2+δ i*u i := by ring
+  rw [e]
+
+/-- Exact target in the finite fixed-sample testing experiment, including
+the common residual atom at the origin. -/
+theorem radial_block_experiment {n : ℕ} (lo hi m δ u : Fin n → ℝ)
+    (nonneg : ∀ j, 0 ≤ lo j) (within : ∀ j, lo j ≤ hi j)
+    (between : ∀ i j, i<j → hi i ≤ lo j) (budget : ∑ j, m j ≤ 1)
+    (hδ : ∀ j, 0 ≤ δ j) (cap : ∀ j, δ j ≤ m j/2) (hu : ∀ j, |u j| ≤ 1)
+    {p : ℝ} (hp : 1 ≤ p) :
+    let wt := fun (b : Fin n → ℝ) (x : Outcome n) => ENNReal.ofReal (mass m δ b x)
+    ∀ (w1 : ∑ x, wt u x=1) (w0 : ∑ x, wt 0 x=1),
+      transportPower p (radialLaw (wt u) w1 (blockLocation lo hi))
+        (radialLaw (wt 0) w0 (blockLocation lo hi)) =
+        ∑ j, ENNReal.ofReal (δ j*|u j|) * (ENNReal.ofReal (hi j-lo j))^p := by
+  intro wt w1 w0
+  rw [anchored_law lo hi m δ u w1,anchored_law lo hi m δ 0 w0]
+  let R := 1-∑ j, m j
+  have hR : 0 ≤ R := sub_nonneg.mpr budget
+  have le (j) : |δ j*u j| ≤ m j/2 := by
+    rw [abs_mul,abs_of_nonneg (hδ j)]
+    exact (mul_le_mul_of_nonneg_left (hu j) (hδ j)).trans (by simpa using cap j)
+  have half j : 0 ≤ m j/2 := (hδ j).trans (cap j)
+  rw [transportPower_blockLaw]
+  · simp [Fin.sum_univ_succ,wt,abs_mul,abs_of_nonneg (hδ _),abs_sub_comm,abs_neg]
+  · intro j; refine Fin.cases (by simp) (fun i => ?_) j; simpa using within i
+  · intro i; refine Fin.cases ?_ (fun a => ?_) i
+    · intro j; refine Fin.cases (by simp) (fun b _ => ?_) j; simpa using nonneg b
+    · intro j; refine Fin.cases (by simp) (fun b h => ?_) j
+      exact between a b (Fin.succ_lt_succ_iff.mp h)
+  · intro i; refine Fin.cases hR (fun j => ?_) i
+    exact sub_nonneg.mpr ((le_abs_self _).trans (le j))
+  · intro i; refine Fin.cases hR (fun j => ?_) i; simpa using half j
+  · intro i; refine Fin.cases le_rfl (fun j => ?_) i
+    have q := (abs_le.mp (le j)).1
+    change m j/2-δ j*u j ≤ m j
+    linarith
+  · intro i; refine Fin.cases le_rfl (fun j => ?_) i
+    simp only [Pi.zero_apply,mul_zero,sub_zero,Fin.cons_succ]; linarith [half j]
+  · simp [Fin.sum_univ_succ]
+  · exact hp
+end TranAtomicAxis
