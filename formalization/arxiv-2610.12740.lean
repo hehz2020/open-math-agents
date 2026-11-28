@@ -3907,3 +3907,234 @@ theorem mean_fourier_integrand (r s : ℝ≥0) (t k : ℝ) :
   rw [Complex.exp_re]
   simp [Complex.mul_re,Complex.mul_im]
 end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory Set
+open scoped ENNReal
+
+private theorem laplace_cos_sub (u : ℝ) (hu : 0<u) :
+    (∫ t : ℝ in Ioi 0, u*Real.exp (-u*t)*(1-Real.cos t))=(1+u^2)⁻¹ := by
+  let z := -(u:ℂ)+Complex.I
+  have hr : z.re<0 := by simpa [z] using hu
+  have integ := integrableOn_exp_mul_complex_Ioi hr 0
+  have hrfun (t : ℝ) : (Complex.exp (z*t)).re=Real.exp (-u*t)*Real.cos t := by
+    simp [Complex.exp_re,z,Complex.mul_re,Complex.mul_im]
+  have ev : (∫ t : ℝ in Ioi 0, (Complex.exp (z*t)).re)=u/(1+u^2) := by
+    rw [show (∫ t : ℝ in Ioi 0, (Complex.exp (z*t)).re) = (∫ t : ℝ in Ioi 0, Complex.exp (z*t)).re from integral_re integ,
+      integral_exp_mul_complex_Ioi hr]
+    simp [z,Complex.div_re,Complex.normSq_apply,pow_two,add_comm]
+  have hrInt : IntegrableOn (fun t : ℝ => (Complex.exp (z*t)).re) (Ioi 0) := integ.re
+  have h1 := integrableOn_exp_mul_Ioi (a := -u) (by linarith) 0
+  calc
+    _ = u*((∫ t : ℝ in Ioi 0, Real.exp (-u*t))-(∫ t : ℝ in Ioi 0, (Complex.exp (z*t)).re)) := by
+      rw [← integral_sub h1 hrInt,← integral_const_mul]
+      apply setIntegral_congr_fun measurableSet_Ioi
+      intro x _; dsimp only; rw [hrfun]; ring
+    _ = _ := by
+      rw [integral_exp_mul_Ioi (a := -u) (by linarith),ev]
+      simp only [mul_zero,Real.exp_zero,neg_div_neg_eq]
+      have h : 0<1+u^2 := by positivity
+      field_simp; ring
+
+/-- The cosine normalization in the positive-part estimator, proved by a
+nonnegative Laplace representation and Tonelli on the two positive axes. -/
+theorem integral_cosine_kernel :
+    (∫⁻ t : ℝ in Ioi 0, ENNReal.ofReal ((1-Real.cos t)/t^2))=ENNReal.ofReal (Real.pi/2) := by
+  let f := fun t u : ℝ => ENNReal.ofReal (u*Real.exp (-u*t)*(1-Real.cos t))
+  have row (t : ℝ) (ht : 0<t) : (∫⁻ u : ℝ in Ioi 0, f t u) = ENNReal.ofReal ((1-Real.cos t)/t^2) := by
+    have ev : (∫ u : ℝ in Ioi 0, u*Real.exp (-u*t))=(1/t)^2 := by
+      convert! Real.integral_rpow_mul_exp_neg_mul_Ioi (a:=2) (by norm_num) ht using 1
+      · congr 1; funext u
+        norm_num [neg_mul,mul_comm]
+      · norm_num [Real.Gamma_nat_eq_factorial]
+    have ig : IntegrableOn (fun u : ℝ => u*Real.exp (-u*t)) (Ioi 0) :=
+      Integrable.of_integral_ne_zero (ev.trans_ne (by positivity))
+    have co : 0 ≤ 1-Real.cos t := sub_nonneg.mpr (Real.cos_le_one _)
+    dsimp [f]
+    rw [← ofReal_integral_eq_lintegral_ofReal (ig.mul_const _) (by
+      filter_upwards [ae_restrict_mem (μ:=volume) (s:=Ioi 0) measurableSet_Ioi] with u hu
+      exact mul_nonneg (mul_nonneg (le_of_lt hu) (Real.exp_pos _).le) co),
+      integral_mul_const,ev]
+    congr 1; ring
+  have col (u : ℝ) (hu : 0<u) : (∫⁻ t : ℝ in Ioi 0, f t u)=ENNReal.ofReal ((1+u^2)⁻¹) := by
+    have ev := laplace_cos_sub u hu
+    have ig := Integrable.of_integral_ne_zero (ev.trans_ne (by positivity))
+    dsimp [f]
+    rw [← ofReal_integral_eq_lintegral_ofReal ig (Filter.Eventually.of_forall
+      (fun t => mul_nonneg (mul_nonneg hu.le (Real.exp_pos _).le) (sub_nonneg.mpr (Real.cos_le_one _)))),ev]
+  calc
+    _ = ∫⁻ t : ℝ in Ioi 0, ∫⁻ u : ℝ in Ioi 0, f t u := lintegral_congr_ae (by
+      filter_upwards [ae_restrict_mem (μ:=volume) (s:=Ioi 0) measurableSet_Ioi] with t ht using (row t ht).symm)
+    _ = ∫⁻ u : ℝ in Ioi 0, ∫⁻ t : ℝ in Ioi 0, f t u := lintegral_lintegral_swap (by dsimp [f,Function.uncurry]; fun_prop)
+    _ = ∫⁻ u : ℝ in Ioi 0, ENNReal.ofReal ((1+u^2)⁻¹) := lintegral_congr_ae (by
+      filter_upwards [ae_restrict_mem (μ:=volume) (s:=Ioi 0) measurableSet_Ioi] with u hu using col u hu)
+    _ = _ := by
+      rw [← ofReal_integral_eq_lintegral_ofReal integrable_inv_one_add_sq.integrableOn (Filter.Eventually.of_forall (fun x => by positivity))]
+      simp
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory Set
+open scoped ENNReal
+
+theorem scaled_cosine_integral (x : ℝ) :
+    (∫ t : ℝ in Ioi 0, (1-Real.cos (x*t))/t^2) = Real.pi/2*|x| := by
+  let g := fun t : ℝ => (1-Real.cos t)/t^2
+  have unit : (∫ t in Ioi 0, g t)=Real.pi/2 := by
+    rw [integral_eq_lintegral_of_nonneg_ae (Filter.Eventually.of_forall (fun t => div_nonneg (sub_nonneg.mpr (Real.cos_le_one t)) (sq_nonneg _))) ((by fun_prop : Measurable (fun t : ℝ => (1-Real.cos t)/t^2)).aestronglyMeasurable)]
+    rw [integral_cosine_kernel,ENNReal.toReal_ofReal (by positivity)]
+  by_cases hx : x=0
+  · simp [hx]
+  have hp := abs_pos.mpr hx
+  have cosEq (t : ℝ) : Real.cos (|x| *t)=Real.cos (x*t) := by
+    rcases le_total 0 x with h | h
+    · rw [abs_of_nonneg h]
+    · rw [abs_of_nonpos h,neg_mul,Real.cos_neg]
+  calc
+    _ = ∫ t : ℝ in Ioi 0, |x|^2*g (|x| *t) := by
+      apply setIntegral_congr_fun measurableSet_Ioi
+      intro t ht
+      dsimp [g]; rw [cosEq,mul_pow]; field_simp
+    _ = _ := by rw [integral_const_mul,integral_comp_mul_left_Ioi g 0 hp,mul_zero,unit,smul_eq_mul]; field_simp <;> ring
+
+/-- Deterministic-cutoff bias for the cosine representation, uniformly
+over both rates. This is the bias before the observed-count cutoff and taper. -/
+theorem truncated_positive_part_bias (a c : ℝ) {T : ℝ} (hT : 0<T) :
+    |(c-a)/2 + (∫ t in (0:ℝ)..T, (1-Real.cos ((a-c)*t))/t^2)/Real.pi - max (c-a) 0| ≤
+      2/(Real.pi*T) := by
+  let f := fun t : ℝ => (1-Real.cos ((a-c)*t))/t^2
+  have f0 t : 0≤f t := div_nonneg (sub_nonneg.mpr (Real.cos_le_one _)) (sq_nonneg _)
+  have ev : (∫ t : ℝ in Ioi 0, f t)=Real.pi/2*|a-c| := scaled_cosine_integral (a-c)
+  have ig : IntegrableOn f (Ioi 0) := by
+    by_cases h : a=c
+    · subst c; simp [f]
+    exact Integrable.of_integral_ne_zero (ev.trans_ne (mul_ne_zero (by positivity) (abs_ne_zero.mpr (sub_ne_zero.mpr h))))
+  have it := ig.mono_set (Ioi_subset_Ioi hT.le)
+  have sum := intervalIntegral.integral_interval_add_Ioi ig it
+  have tail0 : 0 ≤ ∫ t in Ioi T, f t := integral_nonneg (fun t => f0 t)
+  have pw (t : ℝ) (ht : T<t) : t^(-2:ℝ)=1/t^2 := by
+    rw [Real.rpow_neg (hT.trans ht).le,Real.rpow_two,one_div]
+  have model := integrableOn_Ioi_rpow_of_lt (a := -2) (by norm_num) hT
+  have ub : (∫ t in Ioi T, f t) ≤ 2/T := by
+    calc
+      _ ≤ ∫ t : ℝ in Ioi T, 2*t^(-2:ℝ) := by
+        apply integral_mono_ae it (model.const_mul 2)
+        filter_upwards [ae_restrict_mem (μ:=volume) (s:=Ioi T) measurableSet_Ioi] with t ht
+        rw [pw t ht]; dsimp [f]
+        rw [mul_one_div]
+        gcongr
+        linarith [Real.neg_one_le_cos ((a-c)*t)]
+      _ = _ := by
+        rw [integral_const_mul,integral_Ioi_rpow_of_lt (a := -2) (by norm_num) hT]
+        norm_num [Real.rpow_neg_one]; ring
+  have pos := Real.pi_pos
+  have eqmax : max (c-a) 0=((c-a)+|a-c|)/2 := by
+    rcases le_total a c with h | h
+    · rw [max_eq_left (sub_nonneg.mpr h),abs_of_nonpos (sub_nonpos.mpr h)]; ring
+    · rw [max_eq_right (sub_nonpos.mpr h),abs_of_nonneg (sub_nonneg.mpr h)]; ring
+  change |(c-a)/2+(∫ t in (0:ℝ)..T, f t)/Real.pi-max (c-a) 0|≤_
+  rw [eqmax,show (c-a)/2+(∫ t in (0:ℝ)..T, f t)/Real.pi-((c-a)+|a-c|)/2 =
+    -(∫ t in Ioi T, f t)/Real.pi by field_simp; linarith [sum.trans ev]]
+  rw [abs_div,abs_neg,abs_of_nonneg tail0,abs_of_pos pos]
+  calc
+    _ ≤ (2/T)/Real.pi := by gcongr
+    _ = _ := by ring
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory Set
+
+/-- Integrating a bounded Fourier numerator between two positive cutoffs
+costs their reciprocal difference, with no ordering hypothesis. -/
+theorem change_fourier_cutoff {a b C : ℝ} (ha : 0<a) (hb : 0<b) (hC : 0≤C)
+    (f : ℝ → ℝ) (bound : ∀ t ∈ uIcc a b, |f t| ≤ C) :
+    |∫ t in a..b, f t/t^2| ≤ C*|a⁻¹-b⁻¹| := by
+  have low : 0 < min a b := lt_min ha hb
+  have nz : (0:ℝ) ∉ uIcc a b := fun h => (not_le_of_gt low) h.1
+  have ig : IntervalIntegrable (fun t : ℝ => C*t^(-2:ℤ)) volume a b := by
+    apply ContinuousOn.intervalIntegrable
+    apply continuousOn_const.mul
+    exact continuousOn_id.zpow₀ (-2) (fun t ht => Or.inl (ne_of_gt (low.trans_le ht.1)))
+  have major : ∀ᵐ t ∂volume.restrict (uIoc a b), ‖f t/t^2‖ ≤ C*t^(-2:ℤ) := by
+    filter_upwards [ae_restrict_mem (μ:=volume) (s:=uIoc a b) measurableSet_uIoc] with t ht
+    have h := bound t ⟨ht.1.le, ht.2⟩
+    have tn := low.trans ht.1
+    rw [Real.norm_eq_abs,abs_div,abs_of_nonneg (sq_nonneg t),div_eq_mul_inv]
+    simpa using mul_le_mul_of_nonneg_right h (inv_nonneg.mpr (sq_nonneg t))
+  have ev : (∫ t : ℝ in a..b, C*t^(-2:ℤ))=C*(a⁻¹-b⁻¹) := by
+    rw [intervalIntegral.integral_const_mul,integral_zpow (n:=(-2:ℤ)) (Or.inr ⟨by decide,nz⟩)]
+    norm_num <;> ring_nf <;> simp
+  have h := intervalIntegral.norm_integral_le_abs_of_norm_le major ig
+  rwa [Real.norm_eq_abs,ev,abs_mul,abs_of_nonneg hC] at h
+
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory ProbabilityTheory Set
+open scoped NNReal ENNReal
+
+/-- Absolute difference between the integrals at the observed and expected
+cutoffs, averaged under the two original independent Poisson count laws. -/
+theorem observed_cutoff_error (r s : ℝ≥0) {k K η : ℝ} (hk : 0<k) (hK : 0<K)
+    (hη : 0<η) (hη1 : η≤1) :
+    let S := (r:ℝ)+s
+    let T := fun u : ℝ => k*Real.sqrt (η*K/(u+K))
+    (∫⁻ z : ℕ×ℕ, ENNReal.ofReal
+      |∫ t in T S..T ((z.1:ℝ)+z.2),
+        (1-((1+Complex.I*((t/k:ℝ):ℂ))^z.1*(1-Complex.I*((t/k:ℝ):ℂ))^z.2).re)/t^2|
+      ∂(poissonMeasure r).prod (poissonMeasure s)) ≤
+      ENNReal.ofReal (10*Real.exp (2*η*K)/(k*Real.sqrt (η*K))) := by
+  intro S T
+  let h := η*K
+  let pref := k*Real.sqrt h
+  have h0 : 0<h := mul_pos hη hK
+  have pf : 0<pref := by dsimp [pref]; positivity
+  have S0 : 0≤S := by dsimp [S]; positivity
+  have cut (u : ℝ) (hu : 0≤u) : T u = pref/Real.sqrt (u+K) := by
+    dsimp [T,pref,h]; rw [Real.sqrt_div (by positivity)]; ring
+  have cutpos (u : ℝ) (hu : 0≤u) : 0<T u := by rw [cut u hu]; positivity
+  have cut_sq (x u : ℝ) (hu : 0≤u) (x0 : 0≤x) (cap : x≤T u) :
+      (x/k)^2 ≤ h/(u+K) := by
+    have small : x/k ≤ Real.sqrt (h/(u+K)) := (div_le_iff₀ hk).mpr (by simpa [T,h,mul_comm] using cap)
+    exact (pow_le_pow_left₀ (div_nonneg x0 hk.le) small 2).trans_eq (Real.sq_sqrt (by positivity))
+  let E := fun n : ℝ => 1+Real.exp (h/2)+Real.exp (n*(h/(S+K))/2)
+  let W := fun n : ℕ => E n*|Real.sqrt ((n:ℝ)+K)-Real.sqrt (S+K)|
+  have cap (A B : ℕ) :
+      |∫ t in T S..T ((A:ℝ)+B), (1-((1+Complex.I*((t/k:ℝ):ℂ))^A*(1-Complex.I*((t/k:ℝ):ℂ))^B).re)/t^2|
+        ≤ W (A+B)/pref := by
+    let n := (A:ℝ)+B
+    have n0 : 0≤n := by dsimp [n]; positivity
+    have bd (t : ℝ) (ht : t ∈ uIcc (T S) (T n)) :
+        |1-((1+Complex.I*((t/k:ℝ):ℂ))^A*(1-Complex.I*((t/k:ℝ):ℂ))^B).re| ≤ E n := by
+      apply (count_frequency_envelope A B (t/k)).trans
+      have t0 : 0≤t := (le_min (cutpos S S0).le (cutpos n n0).le).trans ht.1
+      rcases le_max_iff.mp ht.2 with hts | htn
+      · have square := mul_le_mul_of_nonneg_left (cut_sq t S S0 t0 hts) n0
+        have e := Real.exp_le_exp.mpr (show n*(t/k)^2/2≤n*(h/(S+K))/2 by linarith)
+        change 1+Real.exp (n*(t/k)^2/2)≤1+Real.exp (h/2)+Real.exp (n*(h/(S+K))/2)
+        linarith [Real.exp_pos (h/2)]
+      · have square := mul_le_mul_of_nonneg_left (cut_sq t n n0 t0 htn) n0
+        have prod : n*(h/(n+K))≤h := by
+          rw [← mul_div_assoc,div_le_iff₀ (by positivity)]
+          nlinarith [mul_nonneg h0.le hK.le]
+        have e := Real.exp_le_exp.mpr (show n*(t/k)^2/2≤h/2 by linarith)
+        change 1+Real.exp (n*(t/k)^2/2)≤1+Real.exp (h/2)+Real.exp (n*(h/(S+K))/2)
+        linarith [Real.exp_pos (n*(h/(S+K))/2)]
+    apply (change_fourier_cutoff (cutpos S S0) (cutpos n n0) (show 0≤E n by dsimp [E]; positivity) _ bd).trans_eq
+    rw [cut S S0,cut n n0,inv_div,inv_div,← sub_div,abs_div,abs_sub_comm,abs_of_pos pf]
+    dsimp [W,n]; push_cast; ring
+  let P := (poissonMeasure r).prod (poissonMeasure s)
+  have law : P.map (fun z : ℕ×ℕ => z.1+z.2)=poissonMeasure (r+s) := poissonMeasure_conv_poissonMeasure r s
+  have major : (∫⁻ z : ℕ×ℕ, ENNReal.ofReal (W (z.1+z.2)) ∂P) ≤ ENNReal.ofReal (10*Real.exp (2*η*K)) := by
+    rw [← lintegral_map (f:=fun n => ENNReal.ofReal (W n)) (measurable_of_countable _) (by fun_prop),law]
+    exact poisson_weighted_cutoff (r+s) hη.le hη1 hK
+  calc
+    _ ≤ ∫⁻ z : ℕ×ℕ, ENNReal.ofReal (W (z.1+z.2)/pref) ∂P := lintegral_mono (fun z => ENNReal.ofReal_le_ofReal (cap z.1 z.2))
+    _ = (∫⁻ z : ℕ×ℕ, ENNReal.ofReal (W (z.1+z.2)) ∂P)*ENNReal.ofReal pref⁻¹ := by
+      simp_rw [div_eq_inv_mul,ENNReal.ofReal_mul (inv_nonneg.mpr pf.le),mul_comm (ENNReal.ofReal pref⁻¹)]
+      rw [lintegral_mul_const' _ _ ENNReal.ofReal_ne_top]
+    _ ≤ _ := by
+      rw [div_eq_inv_mul,ENNReal.ofReal_mul (by positivity),mul_comm]
+      exact mul_le_mul_of_nonneg_left major zero_le
+
+end CriticalSliced.PoissonBlock
