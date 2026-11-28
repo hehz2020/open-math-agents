@@ -3083,3 +3083,41 @@ theorem radial_block_experiment {n : ℕ} (lo hi m δ u : Fin n → ℝ)
   · simp [Fin.sum_univ_succ]
   · exact hp
 end TranAtomicAxis
+
+
+namespace TranAtomicAxis
+open MeasureTheory OMA.S_arxiv_2610_12740
+open scoped ENNReal
+/-- The same geometric projection factor multiplies the moment budget and the
+transport signal. It can be divided out in every positive dimension. -/
+theorem angular_factor_bounds {d : ℕ} (v : Direction d) {p : ℝ} (hp : 0 < p) :
+    0 < (∫⁻ θ, (ENNReal.ofReal |project θ (v:Point d)|)^p ∂directionLaw d) ∧
+    (∫⁻ θ, (ENNReal.ofReal |project θ (v:Point d)|)^p ∂directionLaw d) ≤ 1 := by
+  let σ := (volume : Measure (Point d)).toSphere
+  have full : σ Set.univ ≠ 0 := isOpen_univ.measure_ne_zero σ ⟨v,Set.mem_univ _⟩
+  have prob : directionLaw d Set.univ = 1 := by
+    change ( (σ Set.univ)⁻¹ • σ) Set.univ=1
+    simp [Measure.smul_apply,ENNReal.inv_mul_cancel full (measure_ne_top _ _)]
+  let F := fun θ : Direction d => (ENNReal.ofReal |project θ (v:Point d)|)^p
+  have ct : Continuous F := by
+    exact ENNReal.continuous_rpow_const.comp (ENNReal.continuous_ofReal.comp
+      (show Continuous (fun θ : Direction d => |project θ (v:Point d)|) by unfold project; fun_prop))
+  have nv (θ : Direction d) : ‖(θ:Point d)‖=1 := by simpa [Metric.mem_sphere] using θ.property
+  have one : F v=1 := by simp [F,project,real_inner_self_eq_norm_sq,nv]
+  constructor
+  · change 0 < ∫⁻ θ, F θ ∂((σ Set.univ)⁻¹ • σ)
+    rw [lintegral_smul_measure]
+    refine ENNReal.mul_pos_iff.mpr ⟨ENNReal.inv_pos.mpr (measure_ne_top _ _),?_⟩
+    by_contra! h
+    have ae := (lintegral_eq_zero_iff ct.measurable).mp (le_antisymm h bot_le)
+    have all := Measure.eq_of_ae_eq ae ct continuous_const
+    have atv := congrFun all v
+    simp [one] at atv
+  · calc
+      _ ≤ ∫⁻ _ : Direction d, (1:ℝ≥0∞) ∂directionLaw d := by
+        apply lintegral_mono; intro θ
+        have bound : |project θ (v:Point d)| ≤ 1 := by
+          simpa [project,nv] using abs_real_inner_le_norm (θ:Point d) (v:Point d)
+        exact (ENNReal.rpow_le_rpow (by simpa using ENNReal.ofReal_le_ofReal bound) hp.le).trans_eq (ENNReal.one_rpow p)
+      _ = 1 := by simp [prob]
+end TranAtomicAxis
