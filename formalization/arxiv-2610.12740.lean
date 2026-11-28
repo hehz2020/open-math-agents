@@ -2690,3 +2690,83 @@ theorem amplitude_two_sample_lower {γ : Type*} [Fintype γ] (N l : ℕ)
   linarith [Nat.cast_nonneg (α := ℝ) l]
 
 end CriticalSliced.Blocks
+
+
+namespace TranAtomicAxis
+open MeasureTheory OMA.S_arxiv_2610_12740
+open scoped ENNReal
+variable {ι : Type*} [Fintype ι] {d : ℕ}
+
+/-- The finite experiment embedded on the line through v. -/
+noncomputable def law (w : ι → ℝ≥0∞) (hw : ∑ i, w i = 1)
+    (r : ι → ℝ) (v : Point d) : ProbabilityMeasure (Point d) :=
+  ⟨Measure.sum (fun i => w i • Measure.dirac (r i • v)), ⟨by
+    simp [hw]⟩⟩
+
+theorem criticalMoment_axis (p : ℝ) (w : ι → ℝ≥0∞) (hw : ∑ i, w i = 1)
+    (r : ι → ℝ) (v : Point d) :
+    criticalMoment p (law w hw r v) =
+      ∫⁻ θ, ((∑ i, w i * (ENNReal.ofReal |r i|) ^ (2*p)) *
+        (ENNReal.ofReal |project θ v|) ^ (2*p)) ^ (1/2 : ℝ) ∂directionLaw d := by
+  unfold criticalMoment
+  apply lintegral_congr
+  intro θ
+  congr 1
+  change (∫⁻ x, _ ∂Measure.sum _) = _
+  rw [lintegral_sum_measure,tsum_fintype,Finset.sum_mul]
+  apply Finset.sum_congr rfl
+  intro i _
+  simp [lintegral_smul_measure,project,real_inner_smul_right,abs_mul,
+    ENNReal.ofReal_mul (abs_nonneg _),ENNReal.mul_rpow_of_ne_top (ENNReal.ofReal_ne_top) (ENNReal.ofReal_ne_top), mul_assoc]
+
+/-- Each projected experiment keeps the finite weights and rescales the atom locations. -/
+theorem map_project_axis (w : ι → ℝ≥0∞) (hw : ∑ i, w i = 1)
+    (r : ι → ℝ) (v : Point d) (θ : Direction d) :
+    ((law w hw r v : ProbabilityMeasure _) : Measure _).map (project θ) =
+      Measure.sum (fun i => w i • Measure.dirac (r i * project θ v)) := by
+  have m : Measurable (project θ) := (continuous_const.inner continuous_id).measurable
+  change (Measure.sum _).map _ = _
+  rw [Measure.map_sum m.aemeasurable]
+  simp only [Measure.map_smul,Measure.map_dirac' m,project,real_inner_smul_right]
+
+/-- A finite categorical draw can be mapped directly to an atom, even when
+multiple labels have the same location. -/
+theorem labels_to_axis [MeasurableSpace ι] [MeasurableSingletonClass ι]
+    (w : ι → ℝ≥0∞) (hw : ∑ i, w i = 1) (r : ι → ℝ) (v : Point d) :
+    MeasurePreserving (fun i => r i • v) (Measure.sum fun i => w i • Measure.dirac i)
+      (law w hw r v : Measure _) := by
+  have m : Measurable (fun i => r i • v) := measurable_of_countable _
+  refine ⟨m,?_⟩
+  rw [Measure.map_sum m.aemeasurable]
+  simp only [Measure.map_smul,Measure.map_dirac' m]
+  rfl
+
+/-- The exact independent two-sample law in the statement is a pushforward
+of two finite categorical sample arrays. -/
+theorem label_samples {α : Type*} [MeasurableSpace α]
+    (P Q : Measure α) [IsProbabilityMeasure P] [IsProbabilityMeasure Q]
+    (μ ν : ProbabilityMeasure (Point d)) (f g : α → Point d)
+    (hf : MeasurePreserving f P μ) (hg : MeasurePreserving g Q ν) (n m : ℕ) :
+    MeasurePreserving (Prod.map (fun x i => f (x i)) (fun y j => g (y j)))
+      ((Measure.pi fun _ : Fin n => P).prod (Measure.pi fun _ : Fin m => Q))
+      (sampleLaw n m μ ν) := by
+  unfold sampleLaw
+  exact (measurePreserving_pi (α := fun _ : Fin n => α) (β := fun _ => Point d) (f := fun _ => f) (fun _ : Fin n => P) (fun _ => (μ : Measure (Point d))) (fun _ => hf)).prod
+    (measurePreserving_pi (α := fun _ : Fin m => α) (β := fun _ => Point d) (f := fun _ => g) (fun _ : Fin m => Q) (fun _ => (ν : Measure (Point d))) (fun _ => hg))
+
+/-- For a law on one axis all dimension dependence factors into the
+p-th absolute angular moment shared by the projected transport cost. -/
+theorem criticalMoment_axis_factor (p : ℝ) (w : ι → ℝ≥0∞) (hw : ∑ i, w i = 1)
+    (r : ι → ℝ) (v : Point d) :
+    criticalMoment p (law w hw r v) =
+      (∑ i, w i * (ENNReal.ofReal |r i|) ^ (2*p)) ^ (1/2 : ℝ) *
+      ∫⁻ θ, (ENNReal.ofReal |project θ v|) ^ p ∂directionLaw d := by
+  rw [criticalMoment_axis]
+  have half : 0 ≤ (1/2 : ℝ) := by norm_num
+  have exponent : (2*p)*(1/2)=p := by ring
+  simp_rw [ENNReal.mul_rpow_of_nonneg _ _ half,← ENNReal.rpow_mul,exponent]
+  apply lintegral_const_mul
+  unfold project
+  fun_prop
+
+end TranAtomicAxis
