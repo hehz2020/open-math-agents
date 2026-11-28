@@ -2761,3 +2761,359 @@ theorem gaussian_oriented_top (n k : ℕ) [Nonempty (Fin n)] (r : Fin k ≃ Dire
     exact ⟨hy,ov,facts.2.2,b,ey,bs⟩
 end Cov
 end SpikePhase
+
+namespace SpikePhase.Cov
+open Matrix Finset MeasureTheory ProbabilityTheory
+variable {ι : Type*} [Fintype ι] [DecidableEq ι]
+
+noncomputable def realNoiseScale (ι : Type*) [Fintype ι] : ℝ :=
+  (Real.sqrt (2*((Fintype.card ι : ℝ)+1)))⁻¹
+
+noncomputable def realNoiseCoeff (j : ι × ι) : Matrix ι ι ℝ :=
+  realNoiseScale ι • symEdge j.1 j.2
+
+theorem realNoise_realizes (H : Matrix ι ι ℝ) (sym : H.transpose=H) :
+    ∃ g : ι × ι → ℝ, ∑ j, g j • realNoiseCoeff j=H := by
+  have pos : 0 < realNoiseScale ι := by unfold realNoiseScale; positivity
+  refine ⟨fun q => H q.1 q.2 / 2 / realNoiseScale ι,?_⟩
+  simp only [realNoiseCoeff,smul_smul,div_mul_cancel₀ _ pos.ne',Fintype.sum_prod_type]
+  exact sum_sym H sym
+
+theorem realNoise_cyclic (n k : ℕ) (r : Fin k ≃ Fin n × Fin n) :
+    let v : Fin n → ℝ := fun a => if a.val=0 then 1 else 0
+    ∀ᵐ x ∂Measure.pi (fun _ : Fin k => gaussianReal 0 1),
+      (Matrix.of fun i j : Fin n => (((∑ h, x h • realNoiseCoeff (r h))^j.val).mulVec v) i).det ≠ 0 := by
+  intro v
+  have sym : (pathMatrix n).transpose=pathMatrix n := by
+    ext i j; simp [pathMatrix,Matrix.transpose_apply,or_comm]
+  obtain ⟨g,hg⟩ := realNoise_realizes (pathMatrix n) sym
+  apply gaussian_krylov_nonzero k (fun j => realNoiseCoeff (r j)) Fin.val (fun _ => v) (g ∘ r)
+  simp only [Function.comp_apply]
+  rw [(r.sum_comp (fun j => g j • realNoiseCoeff j)).trans hg]
+  exact (path_krylov_det n).trans_ne one_ne_zero
+
+theorem realNoise_oriented_top (n k : ℕ) [Nonempty (Fin n)] (r : Fin k ≃ Fin n × Fin n)
+    (θ : ℝ) (pos : 0 < θ) :
+    let v : Fin n → ℝ := fun a => if a.val=0 then 1 else 0
+    let W := fun x : Fin k → ℝ => ∑ j, x j • realNoiseCoeff (r j)
+    let u := fun x => selectSpike θ v (W x)
+    Measurable u ∧ ∀ᵐ x ∂Measure.pi (fun _ : Fin k => gaussianReal 0 1),
+      u x ⬝ᵥ u x=1 ∧ 0 < v ⬝ᵥ u x ∧ ∃ b,
+        (θ • vecMulVec v v + W x).mulVec (u x)=b • u x ∧
+        ∀ y, y ⬝ᵥ (θ • vecMulVec v v + W x).mulVec y ≤ b*(y ⬝ᵥ y) := by
+  intro v W u
+  constructor
+  · exact (measurable_selectSpike θ v).comp (show Continuous W by dsimp [W]; fun_prop).measurable
+  · filter_upwards [realNoise_cyclic n k r] with x full
+    have sym : (W x).IsSymm := by
+      unfold Matrix.IsSymm W realNoiseCoeff symEdge
+      simp [transpose_sum,transpose_smul,transpose_add,transpose_single,add_comm]
+    have ss : (θ • vecMulVec v v + W x).IsSymm := by
+      unfold Matrix.IsSymm; rw [transpose_add,transpose_smul,transpose_vecMulVec,sym.eq]
+    obtain ⟨a,z,hz,ez,bw⟩ := exists_top_unit (W x) sym
+    have nz : z ≠ 0 := by rintro rfl; simp at hz
+    obtain ⟨_,ov⟩ := eigenvector_hits_seed (W x) sym Fin.val (fun _ => v) full z nz a ez
+    rw [dotProduct_comm] at ov
+    obtain ⟨b,y,hy,ey,bs,vy⟩ := exists_oriented_top _ ss v (fun b y hy ey bs =>
+      (spiked_top_overlap (W x) v z y θ a b pos hz hy ov ez ey bw bs).2)
+    have gap := (spiked_top_overlap (W x) v z y θ a b pos hz hy ov ez ey bw bs).1
+    have eq : u x=y := selectSpike_eq (W x) y v θ a b pos vy hy gap ey bw bs
+    rw [eq]; exact ⟨hy,vy,b,ey,bs⟩
+end SpikePhase.Cov
+
+namespace SpikePhase.Cov
+open Matrix Finset OMA.S_arxiv_2606_14687
+variable {ι : Type*} [Fintype ι] [DecidableEq ι]
+
+theorem realNoise_covariance (U : Matrix ι ι ℂ) :
+    (∑ j : ι × ι, (realNoiseCoeff j).map Complex.ofReal * U * (realNoiseCoeff j).map Complex.ofReal) =
+    ((Fintype.card ι : ℂ)+1)⁻¹ • (U.transpose + diagonal (fun _ : ι => U.trace)) := by
+  have mapj (j : ι × ι) : (realNoiseCoeff j).map Complex.ofReal =
+      ((realNoiseScale ι : ℝ) : ℂ) • SpikeGOE.goeEdge j.1 j.2 := by
+    ext a b; simp [realNoiseCoeff,symEdge,SpikeGOE.goeEdge,Matrix.smul_apply,
+      Matrix.single_apply,apply_ite Complex.ofReal,mul_add,mul_ite]
+  have scaleEq : (realNoiseScale ι)^2*2=((Fintype.card ι : ℝ)+1)⁻¹ := by
+    rw [realNoiseScale,inv_pow,Real.sq_sqrt (by positivity)]
+    field_simp
+  have e := congrArg Complex.ofReal scaleEq
+  simp only [Complex.ofReal_mul,Complex.ofReal_pow,Complex.ofReal_ofNat,Complex.ofReal_inv,
+    Complex.ofReal_add,Complex.ofReal_natCast,Complex.ofReal_one] at e
+  simp only [mapj,Matrix.smul_mul,Matrix.mul_smul,smul_smul,← pow_two,← Finset.smul_sum,
+    Fintype.sum_prod_type,SpikeGOE.goe_covariance_formula,e]
+
+theorem realNoise_isotropic {d k : ℕ} (r : Fin k ≃ Fin d × Fin d) :
+    ∑ j, realNoiseCoeff (r j)*realNoiseCoeff (r j)=1 := by
+  rw [r.sum_comp (fun q => realNoiseCoeff q * realNoiseCoeff q)]
+  have cov := realNoise_covariance (1 : Matrix (Fin d) (Fin d) ℂ)
+  ext i l
+  have h := congrFun (congrFun cov i) l
+  apply Complex.ofReal_injective
+  simp only [mul_one,Matrix.sum_apply,Matrix.smul_apply,smul_eq_mul,transpose_one,Matrix.add_apply,
+    diagonal_apply,trace_one,Fintype.card_fin,Matrix.mul_apply,Matrix.map_apply] at h
+  simp only [Matrix.sum_apply,Matrix.mul_apply,Complex.ofReal_sum,Complex.ofReal_mul]
+  rw [h]
+  by_cases e : i=l <;> simp [Matrix.one_apply,e,add_comm] <;> field_simp
+
+theorem realNoise_covariance_bound {d k : ℕ} (r : Fin k ≃ Fin d × Fin d) :
+    boundsCovariance (fun j => realNoiseCoeff (r j)) (2*realNoiseScale (Fin d)) := by
+  have hn : 0 < realNoiseScale (Fin d) := by unfold realNoiseScale; positivity
+  refine ⟨by positivity,fun B => ?_⟩
+  change (∑ j, (pairing (realNoiseCoeff (r j)) B)^2) ≤ _
+  rw [r.sum_comp (fun q => (pairing (realNoiseCoeff q) B)^2),Fintype.sum_prod_type]
+  have pair i j : pairing (realNoiseCoeff (i,j)) B=realNoiseScale (Fin d)*(B i j+B j i) := by
+    rw [← pairSym]
+    simp [pairing,realNoiseCoeff,Matrix.smul_apply,Finset.mul_sum,mul_assoc]
+  simp_rw [pair,mul_pow,← Finset.mul_sum]
+  have e : (∑ i, ∑ j, (B i j+B j i)^2) ≤ 4*(∑ i, ∑ j, B i j^2) := calc
+    _ ≤ ∑ i, ∑ j, (2*(B i j)^2+2*(B j i)^2) := by
+      gcongr with i _ j _; nlinarith [sq_nonneg (B i j-B j i)]
+    _ = _ := by
+      simp_rw [Finset.sum_add_distrib,← Finset.mul_sum]
+      rw [Finset.sum_comm (f := fun i j => B j i ^ 2)]; ring
+  calc
+    _ ≤ (realNoiseScale (Fin d))^2 * (4 * ∑ i, ∑ j, B i j^2) := by gcongr
+    _ = _ := by ring
+end SpikePhase.Cov
+
+
+namespace SpikePhase.Cov
+open Matrix Finset OMA.S_arxiv_2606_14687 PhaseOptimizer
+variable {d k : ℕ}
+
+/-- The true covariance of the real input family, in the problem's complex SDP. -/
+theorem real_project_covariance (r : Fin k ≃ Fin d × Fin d) (U : CMat d) :
+    covarianceMap (fun j => realNoiseCoeff (r j)) U =
+      ((d : ℂ)+1)⁻¹ • (U.transpose + diagonal (fun _ => U.trace)) := by
+  change (∑ j, (realNoiseCoeff (r j)).map Complex.ofReal * U *
+    (realNoiseCoeff (r j)).map Complex.ofReal) = _
+  rw [r.sum_comp (fun q => (realNoiseCoeff q).map Complex.ofReal * U * (realNoiseCoeff q).map Complex.ofReal)]
+  simpa using realNoise_covariance U
+
+/-- For trace-one fixed points the trace term cancels. Each difference
+entry then equals a strict contraction times its transposed entry. -/
+theorem real_fixed_unique (r : Fin k ≃ Fin d × Fin d) (z : Fin d → ℝ)
+    (hz : ∀ i, 0 < z i) (small : ∀ i, (z i)^2 < (d:ℝ)+1)
+    (U V : CMat d) (tr : U.trace=V.trace)
+    (fu : U=diagReal z*covarianceMap (fun j => realNoiseCoeff (r j)) U*diagReal z)
+    (fv : V=diagReal z*covarianceMap (fun j => realNoiseCoeff (r j)) V*diagReal z) : U=V := by
+  let c i j := z i*z j/((d:ℝ)+1)
+  have delta (i j : Fin d) : U i j-V i j = (c i j : ℂ)*(U j i-V j i) := by
+    have hu := congrFun (congrFun fu i) j
+    have hv := congrFun (congrFun fv i) j
+    simp only [real_project_covariance,diagReal,diagonal_mul,mul_diagonal,Matrix.smul_apply,
+      smul_eq_mul,Matrix.add_apply,Matrix.transpose_apply,tr] at hu hv
+    dsimp [c]; push_cast; rw [div_eq_mul_inv]
+    linear_combination hu - hv
+  ext i j
+  have h := delta i j
+  conv_rhs at h => rw [delta j i]
+  have cs : c j i = c i j := by simp [c,mul_comm]
+  rw [cs] at h
+  have le : c i j < 1 := (div_lt_one (by positivity)).mpr (by
+    nlinarith [small i,small j,sq_nonneg (z i-z j)])
+  have cp : 0 < c i j := div_pos (mul_pos (hz i) (hz j)) (by positivity)
+  have nonzero : (1-(c i j : ℂ)*(c i j : ℂ))≠0 := by
+    exact_mod_cast (show (1-c i j*c i j)≠0 by nlinarith [mul_pos (sub_pos.mpr le) (add_pos cp zero_lt_one)])
+  apply sub_eq_zero.mp
+  apply (mul_eq_zero.mp (_ : (1-(c i j : ℂ)*(c i j : ℂ))*(U i j - V i j)=0)).resolve_left nonzero
+  linear_combination h
+end SpikePhase.Cov
+
+namespace SpikePhase.Cov
+open Matrix Finset OMA.S_arxiv_2606_14687 PhaseOptimizer
+variable {d k : ℕ}
+
+/-- Real GOE completion of the optimizer hypothesis in odd dimensions,
+including a uniform lower bound for every coordinate's predicted variance. -/
+theorem real_project_optimizer (r : Fin k ≃ Fin d × Fin d) (a : Fin d) {θ : ℝ}
+    (hθ : 0 ≤ θ) :
+    let A := fun j => realNoiseCoeff (r j)
+    ∃ s : Fin d → ℝ, s ∈ stdSimplex ℝ (Fin d) ∧
+      (∀ i, (1/(θ+2))^2 / ((d:ℝ)+1) ≤ s i) ∧
+      dualOptimizer (θ • projector (Pi.single a 1)) A (diagReal s) ∧
+      ∀ U, dualOptimizer (θ • projector (Pi.single a 1)) A U → U=diagReal s := by
+  intro A
+  let P := fun i j : Fin d => ((if i=j then 1 else 0)+1 : ℝ)/((d:ℝ)+1)
+  have dp : 0 < (d:ℝ)+1 := by positivity
+  have pos (i j) : 0 < P i j := by unfold P; split_ifs <;> positivity
+  have sym (i j) : P i j=P j i := by simp [P,eq_comm]
+  have row (i) : ∑ j, P i j=1 := by
+    simp [P,← sum_div,sum_add_distrib,eq_comm]; field_simp; ring
+  have mixeq (s : Fin d → ℝ) i : mix P s i=(s i+∑ j,s j)/((d:ℝ)+1) := by
+    simp [mix,P,div_mul_eq_mul_div,add_mul,ite_mul,← sum_div,sum_add_distrib]
+  have pres (s : Fin d → ℝ) : covarianceMap A (diagReal s)=diagReal (mix P s) := by
+    rw [show A=(fun j => realNoiseCoeff (r j)) from rfl,real_project_covariance]
+    ext i j
+    by_cases e : i=j
+    · subst j; simp [diagReal,Matrix.smul_apply,mixeq,div_eq_inv_mul,Complex.ofReal_sum]
+    · simp [diagReal,Matrix.smul_apply,e,Ne.symm e]
+  have readD (U : CMat d) i : ((covarianceMap A U) i i).re=mix P (fun j => (U j j).re) i := by
+    rw [show A=(fun j => realNoiseCoeff (r j)) from rfl,real_project_covariance,mixeq]
+    have e : ((d:ℂ)+1)⁻¹ = (((d:ℝ)+1)⁻¹ : ℝ) := by push_cast; rfl
+    rw [e]
+    simp only [Matrix.smul_apply,smul_eq_mul,Matrix.add_apply,Matrix.transpose_apply,diagonal_apply_eq,
+      Complex.mul_re,Complex.ofReal_re,Complex.ofReal_im,zero_mul,sub_zero,Complex.add_re,div_eq_inv_mul]
+    congr 1
+    simp [Matrix.trace,Matrix.diag_apply]
+  obtain ⟨s,z,hs,hp,hz,hf,_,opt,fix⟩ := actual_dual_certificate_with_multiplier A P
+    (fun i j => (pos i j).le) sym row (fun i j => ⟨a,pos _ _,pos _ _⟩) pres readD a hθ
+  have scalar i : s i*((d:ℝ)+1)=(z i)^2*(s i+1) := by
+    have h := hf i
+    rw [mixeq,hs.2,← mul_div_assoc,eq_div_iff dp.ne'] at h
+    exact h
+  refine ⟨s,hs,?_,opt,?_⟩
+  · intro i
+    apply (div_le_iff₀ dp).mpr
+    rw [scalar]
+    calc
+      _ ≤ (z i)^2 := by gcongr; exact (hz i).2
+      _ ≤ _ := by nlinarith [mul_nonneg (sq_nonneg (z i)) (hp i).le]
+  · intro U hU
+    apply real_fixed_unique r z (fun i => (hz i).1) _ U _ _ (fix U hU) (fix _ opt)
+    · intro i
+      by_contra! bad
+      have h := mul_le_mul_of_nonneg_left bad (hp i).le
+      nlinarith [scalar i,sq_pos_of_pos (hz i).1]
+    · rw [hU.choose_spec.1.1,opt.choose_spec.1.1]
+end SpikePhase.Cov
+
+
+namespace SpikePhase
+open Matrix OMA.S_arxiv_2606_14687 PhaseOptimizer Filter
+open scoped Topology
+
+noncomputable def varianceRow {d : ℕ} (b : Fin d) (s : Fin d → ℝ) : Matrix (Fin 1) (Fin d) ℝ :=
+  fun _ => Pi.single b (Real.sqrt ((d:ℝ)*s b))⁻¹
+
+theorem varianceRow_action {d : ℕ} (b : Fin d) (s x : Fin d → ℝ) (i : Fin 1) :
+    ((varianceRow b s).mulVec x) i = (Real.sqrt ((d:ℝ)*s b))⁻¹*x b := by
+  exact single_dotProduct (v := x) _ b
+
+theorem varianceRow_signal {d : ℕ} (a b : Fin d) (diff : b≠a) (s : Fin d → ℝ) :
+    (varianceRow b s).mulVec (Pi.single a 1)=0 := by
+  ext i; simp [varianceRow_action,Pi.single_apply,diff,Ne.symm diff]
+
+theorem varianceRow_covariance {d : ℕ} (a b : Fin d) (diff : b≠a) (s : Fin d → ℝ)
+    (pos : 0 < (d:ℝ)*s b) (θ : ℝ) (i j : Fin 1) :
+    (d:ℝ)*(varianceRow b s * predictedCov θ (Pi.single a 1) (diagReal s) *
+      (varianceRow b s).transpose) i j = 1 := by
+  let C := predictedCov θ (Pi.single a 1) (diagReal s)
+  have cb : C b b=s b := by
+    change (diagReal s b b).re - (1-θ⁻¹^2)*((Pi.single a 1 : Vec d) b * (Pi.single a 1 : Vec d) b)=s b
+    simp [diagReal,Pi.single_apply,diff]
+  let q := (Real.sqrt ((d:ℝ)*s b))⁻¹
+  have e l : ((varianceRow b s)*C) i l = q*C b l :=
+    single_dotProduct (v := fun h => C h l) _ _
+  change (d:ℝ)*(((varianceRow b s)*C)*(varianceRow b s).transpose) i j = 1
+  have e' : (((varianceRow b s)*C)*(varianceRow b s).transpose) i j = (((varianceRow b s)*C) i) b*q :=
+    dotProduct_single (v := ((varianceRow b s)*C) i) _ _
+  rw [e',e,cb]
+  dsimp [q]
+  field_simp [ne_of_gt (Real.sqrt_pos.mpr pos)]
+  nlinarith [Real.sq_sqrt pos.le]
+
+theorem varianceRow_bound {d : ℕ} (b : Fin d) (s x : Fin d → ℝ)
+    (lower : (1:ℝ)/512 ≤ (d:ℝ)*s b) :
+    realDot ((varianceRow b s).mulVec x) ((varianceRow b s).mulVec x) ≤ 32^2*realDot x x := by
+  have pos : 0 < (d:ℝ)*s b := by linarith
+  have sq := Real.sq_sqrt pos.le
+  have hroot := Real.sqrt_pos.mpr pos
+  have q : (Real.sqrt ((d:ℝ)*s b))⁻¹ ^ 2 ≤ (32:ℝ)^2 := by
+    rw [inv_pow,sq]
+    apply (inv_le_comm₀ pos (by norm_num : (0:ℝ)<32^2)).mpr
+    norm_num at *; linarith
+  have le : x b*x b ≤ ∑ j, x j*x j := Finset.single_le_sum (f := fun j => x j*x j)
+    (fun j _ => mul_self_nonneg _) (Finset.mem_univ b)
+  simp only [realDot,varianceRow_action,Fin.sum_univ_one]
+  nlinarith [mul_le_mul_of_nonneg_right q (sq_nonneg (x b)),mul_le_mul_of_nonneg_left le (by norm_num : (0:ℝ)≤32^2)]
+
+theorem covariance_log_decay :
+    Tendsto (fun n : ℕ => (2 / Real.sqrt ((n:ℝ)+1)) * Real.log ((n:ℝ)+1)^(3/2:ℝ))
+      atTop (𝓝 0) := by
+  have t : Tendsto (fun n : ℕ => (n:ℝ)+1) atTop atTop :=
+    tendsto_atTop_add_const_right _ _ tendsto_natCast_atTop_atTop
+  have h := (isLittleO_log_rpow_rpow_atTop (3/2) (by norm_num : 0<(1/2:ℝ))).tendsto_div_nhds_zero.comp t
+  simpa [Function.comp_def,Real.sqrt_eq_rpow,div_eq_mul_inv,mul_left_comm,mul_comm,mul_assoc]
+    using h.const_mul (2:ℝ)
+
+theorem even_cf_obstruction (F : ℕ → ℂ) (h : ∀ n, F (2*n+3) = 1) :
+    ¬ Tendsto F atTop (𝓝 (Complex.exp ((-(1:ℝ)/2 : ℝ) : ℂ))) := by
+  intro bad
+  have f : StrictMono (fun n : ℕ => 2*n+3) := by intro i j h; change 2*i+3<2*j+3; omega
+  have e := bad.comp f.tendsto_atTop
+  simp only [Function.comp_def,h] at e
+  have q : (1:ℂ) = Complex.exp ((-(1:ℝ)/2 : ℝ) : ℂ) := tendsto_nhds_unique tendsto_const_nhds e
+  have r : (1:ℝ) = Real.exp (-(1:ℝ)/2) := Complex.ofReal_injective (by rw [Complex.ofReal_exp]; exact q)
+  have hh : Real.exp (-(1:ℝ)/2)<1 := Real.exp_lt_one_iff.mpr (by norm_num)
+  exact (ne_of_gt hh) r
+end SpikePhase
+
+
+namespace SpikePhase.Cov
+open Matrix Filter MeasureTheory ProbabilityTheory OMA.S_arxiv_2606_14687
+
+theorem top_reindex {ι : Type*} [Fintype ι] {d : ℕ} (e : ι ≃ Fin d)
+    (M : Matrix ι ι ℝ) (u : ι → ℝ) (b : ℝ)
+    (unit : u ⬝ᵥ u=1) (eig : M.mulVec u=b • u)
+    (bound : ∀ x, x ⬝ᵥ M.mulVec x ≤ b*(x ⬝ᵥ x)) :
+    isTopUnitVector (M.submatrix e.symm e.symm) (u ∘ e.symm) := by
+  refine ⟨(comp_equiv_dotProduct_comp_equiv u u e.symm).trans unit,b,?_,?_⟩
+  · rw [submatrix_mulVec_equiv _ _ _ e.symm]
+    simp only [Equiv.symm_symm,Function.comp_assoc,Equiv.symm_comp_self,Function.comp_id,eig]
+    rfl
+  · intro x
+    change x ⬝ᵥ (M.submatrix e.symm e.symm).mulVec x ≤ _
+    rw [submatrix_mulVec_equiv _ _ _ e.symm,dotProduct_comp_equiv_symm]
+    change (x ∘ e) ⬝ᵥ M.mulVec (x ∘ e) ≤ b*(x ⬝ᵥ x)
+    simpa only [comp_equiv_dotProduct_comp_equiv] using bound (x ∘ e)
+
+theorem project_oriented_top {m d k : ℕ} [NeZero m] (e : Fin m ⊕ Fin m ≃ Fin d)
+    (r : Fin k ≃ Directions (Fin m)) {θ : ℝ} (hθ : 0 < θ) :
+    let a := e (.inl 0)
+    let b := e (.inr 0)
+    let v : Vec d := Pi.single a 1
+    ∃ w : Vec k → Vec d, Measurable w ∧ ∀ᵐ x ∂standardInputs k,
+      isTopUnitVector (θ • projector v + ∑ j, x j • projectFamily e r j) (w x) ∧
+      0 < realDot (w x) v ∧ w x b=0 := by
+  intro a b v
+  let f : Fin m → ℝ := fun i => if i.val=0 then 1 else 0
+  let v₀ : Fin m ⊕ Fin m → ℝ := Sum.elim f 0
+  let W := fun x : Fin k → ℝ => ∑ j, x j • gaussianCoefficient (r j)
+  let u := fun x => selectSpike θ v₀ (W x)
+  have sig : v₀=Pi.single (.inl 0) 1 := by
+    funext j
+    cases j with
+    | inl i =>
+      by_cases h : i=0
+      · subst i; simp [v₀,f]
+      · have hn : i.val≠0 := fun h₀ => h (Fin.ext h₀)
+        simp [v₀,f,h,hn,Pi.single_apply]
+    | inr i => simp [v₀,Pi.single_apply]
+  have sig' : v₀ ∘ e.symm=v := by
+    ext j
+    simp only [sig,Function.comp_apply,v,Pi.single_apply,a]
+    simp only [e.symm_apply_eq]
+  have ph : phase.mulVec v₀=Pi.single (.inr (0:Fin m)) 1 := by
+    funext j
+    cases j with
+    | inl i => simp [phase,v₀,fromBlocks_mulVec,Pi.single_apply,neg_mulVec]
+    | inr i =>
+      have h := congrFun sig (.inl i)
+      simpa [phase,v₀,fromBlocks_mulVec,Pi.single_apply] using h
+  obtain ⟨meas,ae⟩ := gaussian_oriented_top m k r θ hθ
+  refine ⟨fun x => u x ∘ e.symm,measurable_pi_lambda _ (fun j => (measurable_pi_apply (e.symm j)).comp meas),?_⟩
+  filter_upwards [ae] with x hx
+  obtain ⟨unit,overlap,zero,beta,eig,bound⟩ := hx
+  have hmat : (θ • vecMulVec v₀ v₀ + W x).submatrix e.symm e.symm =
+      θ • projector v + ∑ j, x j • projectFamily e r j := by
+    ext i j
+    have h i := congrFun sig' i
+    simp only [Function.comp_apply] at h
+    simp [Matrix.submatrix_apply,projectFamily,projector,vecMulVec,Matrix.smul_apply,W,Matrix.sum_apply,h]
+  have coord : u x (.inr 0)=0 := by
+    change u x ⬝ᵥ phase.mulVec v₀=0 at zero
+    simpa [ph] using zero
+  refine ⟨hmat ▸ top_reindex e _ _ beta unit eig bound,?_,by simpa [b] using coord⟩
+  change 0 < (u x ∘ e.symm) ⬝ᵥ v
+  rw [← sig',comp_equiv_dotProduct_comp_equiv,dotProduct_comm]; exact overlap
+end SpikePhase.Cov
