@@ -33,6 +33,10 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import Mathlib.Data.Nat.Choose.Sum
+import Mathlib.Data.Fin.Tuple.Basic
+import Mathlib.Data.Fintype.BigOperators
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Data.Finset.Max
 
 /-!
 # Intermediate theorems on critical sliced Wasserstein risk
@@ -1937,3 +1941,440 @@ theorem critical_fixed_sample_l1 (N K : ℕ) (q h : α → ℝ) (b : ℝ)
     _ ≤ _ := mul_le_mul_of_nonneg_left hpow (by norm_num)
 
 end CriticalSliced.FixedSample
+
+
+/-! A fixed-sample comparison for arbitrarily many separately perturbed
+coordinates. The bound applies to mixtures of dependent word counts. -/
+namespace CriticalSliced.Hybrid
+open Finset
+variable {β X : Type*} [Fintype β] [Fintype X]
+
+noncomputable def avg (w : β → ℝ) : (n : ℕ) → ((Fin n → β) → ℝ) → ℝ
+  | 0, f => f Fin.elim0
+  | n+1, f => ∑ a, w a * avg w n (fun u => f (Fin.cons a u))
+
+theorem avg_const (w : β → ℝ) (hw : ∑ a, w a=1) (n : ℕ) (c : ℝ) :
+    avg w n (fun _ => c) = c := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp only [avg, ih, ← sum_mul, hw, one_mul]
+
+theorem avg_mono {w : β → ℝ} (hw : ∀ a, 0 ≤ w a) (n : ℕ)
+    (f g : (Fin n → β) → ℝ) (h : ∀ y, f y ≤ g y) : avg w n f ≤ avg w n g := by
+  induction n with
+  | zero => exact h _
+  | succ n ih =>
+    apply sum_le_sum
+    intro a _
+    exact mul_le_mul_of_nonneg_left (ih _ _ fun y => h (Fin.cons a y)) (hw a)
+
+theorem avg_abs {w : β → ℝ} (hw : ∀ a, 0 ≤ w a) (n : ℕ) (f : (Fin n → β) → ℝ) :
+    |avg w n f| ≤ avg w n (fun y => |f y|) := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    apply (abs_sum_le_sum_abs _ _).trans
+    apply sum_le_sum
+    intro a _
+    rw [abs_mul, abs_of_nonneg (hw a)]
+    exact mul_le_mul_of_nonneg_left (ih _) (hw a)
+
+theorem avg_weighted_sum {γ : Type*} [Fintype γ] (w : β → ℝ) (h : γ → ℝ)
+    (n : ℕ) (f : γ → (Fin n → β) → ℝ) :
+    avg w n (fun y => ∑ j, h j*f j y) = ∑ j, h j * avg w n (f j) := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    simp only [avg]
+    conv_lhs =>
+      enter [2,b]
+      rw [ih (fun j y => f j (Fin.cons b y))]
+    simp only [mul_sum]
+    rw [sum_comm]
+    apply sum_congr rfl; intro j _
+    apply sum_congr rfl; intro b _
+    ring
+
+theorem avg_l1 {w : β → ℝ} (hw : ∀ a, 0 ≤ w a) (hw1 : ∑ a,w a=1)
+    (n : ℕ) (H : (Fin n → β) → X → ℝ) (r : ℝ) (h : ∀ y, ∑ x, |H y x| ≤ r) :
+    ∑ x, |avg w n (fun y => H y x)| ≤ r := by
+  calc
+    _ ≤ ∑ x, avg w n (fun y => |H y x|) := sum_le_sum fun x _ => avg_abs hw n _
+    _ = avg w n (fun y => ∑ x, |H y x|) := by
+      simpa using (avg_weighted_sum w (fun _ : X => (1:ℝ)) n (fun x y => |H y x|)).symm
+    _ ≤ avg w n (fun _ => r) := avg_mono hw n _ _ h
+    _ = _ := avg_const w hw1 n r
+
+/-- If changing one factor prior changes the conditional sample law by at
+most r in L1, the two product-prior mixtures differ by at most n*r. -/
+theorem product_prior_l1 [Nonempty β] (p q : β → ℝ) (hp : ∀ a, 0 ≤ p a)
+    (hq : ∀ a, 0 ≤ q a) (hp1 : ∑ a, p a = 1) (hq1 : ∑ a, q a = 1)
+    (n : ℕ) (F : (Fin n → β) → X → ℝ) (r : ℝ)
+    (coord : ∀ (i : Fin n) y, (∑ x, |∑ a, (p a-q a)*F (Function.update y i a) x|) ≤ r) :
+    (∑ x, |avg p n (fun u => F u x) - avg q n (fun u => F u x)|) ≤ (n:ℝ)*r := by
+  classical
+  induction n with
+  | zero => simp [avg]
+  | succ n ih =>
+    let A := fun (x : X) => ∑ a, (p a-q a)*avg p n (fun u => F (Fin.cons a u) x)
+    let B := fun (x : X) => ∑ a, q a*(avg p n (fun u => F (Fin.cons a u) x) -
+                                          avg q n (fun u => F (Fin.cons a u) x))
+    have ha : ∑ x, |A x| ≤ r := by
+      have h (y : Fin n → β) := coord 0 (Fin.cons (Classical.choice ‹Nonempty β›) y)
+      simp only [Fin.update_cons_zero] at h
+      have e := avg_l1 hp hp1 n (fun y x => ∑ a, (p a-q a)*F (Fin.cons a y) x) r h
+      simpa only [avg_weighted_sum, A] using e
+    have hb : ∑ x, |B x| ≤ (n:ℝ)*r := by
+      calc
+        _ ≤ ∑ x, ∑ a, q a * |avg p n (fun u => F (Fin.cons a u) x) -
+                    avg q n (fun u => F (Fin.cons a u) x)| := by
+          apply sum_le_sum
+          intro x _
+          apply (abs_sum_le_sum_abs _ _).trans
+          exact (sum_congr rfl fun a _ => by rw [abs_mul, abs_of_nonneg (hq a)]).le
+        _ = ∑ a, q a * (∑ x, |avg p n (fun u => F (Fin.cons a u) x) -
+                      avg q n (fun u => F (Fin.cons a u) x)|) := by
+          rw [sum_comm]; simp only [mul_sum]
+        _ ≤ ∑ a, q a*((n:ℝ)*r) := by
+          apply sum_le_sum
+          intro a _
+          apply mul_le_mul_of_nonneg_left _ (hq a)
+          apply ih (fun u x => F (Fin.cons a u) x)
+          intro i y
+          simpa only [← Fin.cons_update] using coord i.succ (Fin.cons a y)
+        _ = _ := by rw [← sum_mul, hq1, one_mul]
+    have hd x : avg p (n+1) (fun u => F u x) - avg q (n+1) (fun u => F u x) = A x+B x := by
+      simp only [avg, A, B, ← sum_sub_distrib, ← sum_add_distrib]
+      apply sum_congr rfl
+      intro a _
+      ring
+    calc
+      _ ≤ ∑ x, (|A x|+|B x|) := sum_le_sum fun x _ => hd x ▸ abs_add_le _ _
+      _ = (∑ x, |A x|) + ∑ x, |B x| := sum_add_distrib
+      _ ≤ _ := by push_cast; linarith
+
+end CriticalSliced.Hybrid
+
+
+/-! The critical lower-bound experiment on separated pairs of atoms. These
+are the actual fixed-size word probabilities of the mixed observations. -/
+namespace CriticalSliced.Blocks
+open Finset CriticalSliced.FixedSample CriticalSliced.Hybrid
+
+abbrev Outcome (L : ℕ) := Option (Fin L × Bool)
+
+noncomputable def mass {L : ℕ} (ω δ u : Fin L → ℝ) : Outcome L → ℝ
+  | none => 1-∑ j, ω j
+  | some (j,b) => ω j/2 + (if b then 1 else -1)*δ j*u j
+
+theorem mass_sum {L : ℕ} (ω δ u : Fin L → ℝ) :
+    (∑ x, mass ω δ u x) = 1 := by
+  rw [Fintype.sum_option, Fintype.sum_prod_type]
+  simp only [Fintype.sum_bool, mass, if_true, Bool.false_eq_true, if_false, one_mul, neg_one_mul]
+  have h j : (ω j/2+δ j*u j)+(ω j/2+-δ j*u j)=ω j := by ring
+  simp only [h]
+  ring
+
+theorem mass_nonneg {L : ℕ} {ω δ u : Fin L → ℝ}
+    (hsum : ∑ j, ω j ≤ 1) (hδ : ∀ j, 0 ≤ δ j) (hs : ∀ j, δ j ≤ ω j/2)
+    (hu : ∀ j, |u j| ≤ 1) (x : Outcome L) : 0 ≤ mass ω δ u x := by
+  rcases x with _|⟨i,b⟩
+  · exact sub_nonneg.mpr hsum
+  · have hp := (abs_le.mp (hu i))
+    have ha := mul_le_mul_of_nonneg_left hp.1 (hδ i)
+    have hb := mul_le_mul_of_nonneg_left hp.2 (hδ i)
+    cases b <;> simp [mass] <;> linarith [hs i]
+
+noncomputable def score {L : ℕ} (ω δ : Fin L → ℝ) (i : Fin L) : Outcome L → ℝ
+  | none => 0
+  | some (j,b) => if j=i then (if b then 1 else -1)*(2*δ i/ω i) else 0
+
+private theorem score_center {L : ℕ} (ω δ u : Fin L → ℝ) (i : Fin L) :
+    (∑ x, mass ω δ (Function.update u i 0) x * score ω δ i x) = 0 := by
+  rw [Fintype.sum_option, Fintype.sum_prod_type]
+  simp [Fintype.sum_bool, mass, score, mul_ite, ← ite_add_zero, Function.update_self]
+  <;> ring
+
+private theorem score_square {L : ℕ} (ω δ u : Fin L → ℝ) (i : Fin L) (hi : 0 < ω i) :
+    (∑ x, mass ω δ (Function.update u i 0) x * (score ω δ i x)^2) = 4*(δ i)^2/ω i := by
+  rw [Fintype.sum_option, Fintype.sum_prod_type]
+  simp [Fintype.sum_bool, mass, score, apply_ite (fun x : ℝ => x^2), mul_ite, ← ite_add_zero]
+  field_simp
+  <;> ring
+
+theorem perturbed_word_base {L : ℕ} (ω δ u : Fin L → ℝ) (i : Fin L) (hi : 0<ω i) (a : ℝ) :
+    mass ω δ (Function.update u i a) =
+      fun x => mass ω δ (Function.update u i 0) x * (1+a*score ω δ i x) := by
+  funext x
+  rcases x with _|⟨j,b⟩
+  · simp [mass,score]
+  · by_cases e : j=i
+    · subst j
+      cases b <;> simp [mass,score] <;> field_simp <;> ring
+    · simp [mass,score,e,Function.update_of_ne e]
+
+/-- Fixed-sample indistinguishability of the two actual product-prior mixtures.
+The baseline masses, perturbation amplitudes, support and matched moments are
+the same quantities as in the lower-bound construction. -/
+theorem multinomial_mixtures {β : Type*} [Fintype β] [Nonempty β] (N K L : ℕ)
+    (p q t : β → ℝ) (hp : ∀ a, 0 ≤ p a) (hq : ∀ a, 0 ≤ q a)
+    (hp1 : ∑ a, p a = 1) (hq1 : ∑ a, q a = 1) (ht : ∀ a, |t a| ≤ 1)
+    (hmom : ∀ k ≤ K, ∑ a, p a*t a^k = ∑ a, q a*t a^k)
+    (ω δ : Fin L → ℝ) (hω : ∀ i, 0<ω i) (hsum : ∑ j, ω j ≤ 1)
+    (hδ : ∀ i, 0≤δ i) (hsmall : ∀ i, δ i≤ω i/2)
+    (hscale : ∀ i, (N:ℝ)*(4*(δ i)^2/ω i)≤(K:ℝ)/64) :
+    (∑ x : Fin N → Outcome L,
+      |avg p L (fun y => wordMass N (mass ω δ (t ∘ y)) x) -
+       avg q L (fun y => wordMass N (mass ω δ (t ∘ y)) x)|) ≤
+      (L:ℝ) * (2*Real.sqrt ((Real.exp (1/8)/8)^K)) := by
+  classical
+  apply product_prior_l1 p q hp hq hp1 hq1 L (fun y x => wordMass N (mass ω δ (t ∘ y)) x)
+  intro i y
+  let u := t ∘ y
+  let base := mass ω δ (Function.update u i 0)
+  have hb : ∀ x, 0 ≤ base x := by
+    apply mass_nonneg hsum hδ hsmall
+    intro j
+    by_cases e : j=i
+    · subst j; simp
+    · simpa [Function.update_of_ne e,u] using ht (y j)
+  have hW : ∑ a, |p a-q a| ≤ 2 := by
+    calc
+      _ ≤ ∑ a, (p a+q a) := sum_le_sum fun a _ => by
+        simpa [abs_of_nonneg (hp a), abs_of_nonneg (hq a)] using abs_sub (p a) (q a)
+      _ = _ := by rw [sum_add_distrib,hp1,hq1]; norm_num
+  have ha (a : β) : mass ω δ (t ∘ Function.update y i a) =
+       fun x => base x*(1+t a*score ω δ i x) := by
+    have he : t ∘ Function.update y i a = Function.update u i (t a) := by
+      funext j
+      by_cases e : j=i
+      · subst j; simp
+      · simp [Function.update_of_ne e,u]
+    rw [he]
+    exact perturbed_word_base ω δ u i (hω i) _
+  have h := critical_fixed_sample_l1 N K base (score ω δ i) (4*(δ i)^2/ω i) hb
+    (mass_sum _ _ _) (score_center ω δ u i) (score_square ω δ u i (hω i))
+    (div_nonneg (mul_nonneg (by norm_num) (sq_nonneg _)) (hω i).le) (hscale i) univ (fun a => p a-q a) t
+    (fun k hk => by simpa only [sub_mul,sum_sub_distrib,sub_eq_zero] using hmom k hk)
+    hW (fun a _ => ht a)
+  simp only [ha]
+  have he := Real.sq_sqrt (show 0 ≤ (Real.exp (1/8)/8)^K by positivity)
+  exact le_of_pow_le_pow_left₀ (by decide : (2:ℕ) ≠ 0) (by positivity) (by nlinarith only [h,he] :
+    (∑ x, |∑ a, (p a-q a)*wordMass N (fun x => base x*(1+t a*score ω δ i x)) x|)^2 ≤
+    (2*Real.sqrt ((Real.exp (1/8)/8)^K))^2)
+
+end CriticalSliced.Blocks
+
+
+namespace CriticalSliced.Hybrid
+open Finset CriticalSliced.FixedSample
+variable {β X : Type*} [Fintype β] [Fintype X]
+
+/-- Product-prior averages are sums with the ordinary product mass. -/
+theorem avg_explicit (w : β → ℝ) (n : ℕ) (f : (Fin n → β) → ℝ) :
+    avg w n f = ∑ y, wordMass n w y * f y := by
+  classical
+  induction n with
+  | zero =>
+    have he (u : Fin 0 → β) : u = Fin.elim0 := Subsingleton.elim _ _
+    simp [avg,wordMass,he]
+  | succ n ih =>
+    let e := Fin.consEquiv (fun _ : Fin (n+1) => β)
+    rw [← e.sum_comp (fun y => wordMass (n+1) w y*f y),Fintype.sum_prod_type]
+    simp only [avg]
+    apply sum_congr rfl; intro a _
+    rw [ih,mul_sum]
+    apply sum_congr rfl; intro y _
+    change w a*(wordMass n w y*f (Fin.cons a y)) = wordMass (n+1) w (Fin.cons a y)*f (Fin.cons a y)
+    simp only [wordMass]
+    rw [Fin.prod_univ_succ (fun j : Fin (n+1) => w ((Fin.cons a y : Fin (n+1) → β) j))]
+    simp [mul_assoc]
+
+private theorem linear_avg (w : β → ℝ) (hw1 : ∑ a,w a=1) (n : ℕ)
+    (g h : (Fin n → β) → ℝ) (a b c : ℝ) :
+    avg w n (fun y => a*g y+b*h y+c) = a*avg w n g+b*avg w n h+c := by
+  simp only [avg_explicit, mul_add, sum_add_distrib]
+  simp_rw [show ∀ x y z : ℝ, x*(y*z)=y*(x*z) by intros; ring]
+  have tot : (∑ y, wordMass n w y)=1 := by simp only [wordMass,word_sum n w,hw1,one_pow]
+  simp only [← mul_sum, ← sum_mul, tot,one_mul]
+
+noncomputable def deviation (m : ℝ) (f : β → ℝ) {n : ℕ} (y : Fin n → β) :=
+  ∑ j, (f (y j)-m)
+
+theorem product_moments (w f : β → ℝ) (hn : ∀ a, 0 ≤ w a) (hw : ∑ a, w a=1)
+    (hf : ∀ a, f a ∈ Set.Icc (0:ℝ) 1) (n : ℕ) :
+    let m := ∑ a, w a*f a
+    avg w n (deviation m f)=0 ∧ avg w n (fun y => (deviation m f y)^2) ≤ (n:ℝ) := by
+  let m := ∑ a, w a*f a
+  have hm0 : 0 ≤ m := sum_nonneg (fun a _ => mul_nonneg (hn a) (hf a).1)
+  have hm1 : m ≤ 1 := (sum_le_sum fun a _ => mul_le_of_le_one_right (hn a) (hf a).2).trans hw.le
+  have hcent : (∑ a, w a*(f a-m))=0 := by
+    simp only [mul_sub,sum_sub_distrib,← sum_mul,hw,one_mul,m]
+    exact sub_self _
+  have hsecond : (∑ a, w a*(f a-m)^2) ≤ 1 := by
+    apply le_trans _ hw.le
+    apply sum_le_sum; intro a _
+    apply mul_le_of_le_one_right (hn a)
+    have lo : -1 ≤ f a-m := by linarith [(hf a).1]
+    have hi : f a-m ≤ 1 := by linarith [(hf a).2]
+    nlinarith [mul_nonneg (sub_nonneg.mpr hi) (sub_nonneg.mpr lo)]
+  change avg w n (deviation m f)=0 ∧ avg w n (fun y => (deviation m f y)^2) ≤ (n:ℝ)
+  induction n with
+  | zero => simp [avg,deviation]
+  | succ n ih =>
+    have he (a : β) (y : Fin n → β) : deviation m f (Fin.cons a y) = (f a-m)+deviation m f y := by
+      simp [deviation,Fin.sum_univ_succ]; ring
+    have mean (a : β) : avg w n (fun y => f a-m+deviation m f y) = f a-m := by
+      simpa [ih.1,add_comm] using linear_avg w hw n (deviation m f) (deviation m f) 1 0 (f a-m)
+    have sq (a : β) : avg w n (fun y => (f a-m+deviation m f y)^2) =
+        avg w n (fun y => (deviation m f y)^2)+(f a-m)^2 := by
+      convert linear_avg w hw n (fun y => (deviation m f y)^2) (deviation m f) 1 (2*(f a-m)) ((f a-m)^2) using 1
+      · congr 1; funext y; ring
+      · rw [ih.1]; ring
+    constructor
+    · simp only [avg,he,mean,hcent]
+    · simp only [avg,he,sq,mul_add,sum_add_distrib,← sum_mul,hw,one_mul]
+      push_cast; linarith [ih.2]
+
+theorem product_mean_deviation (w f : β → ℝ) (hn : ∀ a, 0 ≤ w a) (hw : ∑ a, w a=1)
+    (hf : ∀ a, f a ∈ Set.Icc (0:ℝ) 1) (n : ℕ) :
+    avg w n (fun y => |deviation (∑ a, w a*f a) f y|) ≤ Real.sqrt (n:ℝ) := by
+  let g := @deviation β (∑ a, w a*f a) f n
+  have hsq := (product_moments w f hn hw hf n).2
+  rw [avg_explicit] at hsq
+  have ht : (∑ y,wordMass n w y) = 1 := by simp only [wordMass,word_sum n w,hw,one_pow]
+  have hh := weighted_l1_square_le (wordMass n w) g (fun y => prod_nonneg fun i _ => hn (y i)) ht
+  rw [avg_explicit]
+  apply Real.le_sqrt_of_sq_le
+  exact hh.trans hsq
+
+/-- A testing bound for arbitrary statistics and random prior targets. The L1
+term is computed on the actual two marginal data laws, even when the observations
+are dependent after integrating out their parameter. -/
+theorem bayes_absolute (w₀ w₁ : β → ℝ) (h₀ : ∀ b, 0 ≤ w₀ b) (h₁ : ∀ b, 0 ≤ w₁ b)
+    (h0 : ∑ b,w₀ b=1) (h1 : ∑ b,w₁ b=1) (L : ℕ)
+    (law : (Fin L → β) → X → ℝ) (hn : ∀ y x, 0 ≤ law y x) (hM : ∀ y, ∑ x,law y x=1)
+    (target : (Fin L → β) → ℝ) (T : X → ℝ) (m₀ m₁ : ℝ) (hm : m₀ ≤ m₁) :
+    let D i x := avg i L (fun u => law u x)
+    let loss i := avg i L (fun y => ∑ x, law y x * |T x-target y|)
+    let spread i m := avg i L (fun y => |target y-m|)
+    (m₁-m₀)*(1-∑ x, |D w₀ x-D w₁ x|) ≤ loss w₀+loss w₁+spread w₀ m₀+spread w₁ m₁ := by
+  classical
+  let D := fun w (x : X) => avg w L (fun u => law u x)
+  have pos w (hw : ∀ b, 0 ≤ w b) x : 0 ≤ D w x := by
+    rw [show D w x = _ from avg_explicit _ _ _]
+    exact sum_nonneg fun y _ => mul_nonneg (prod_nonneg fun j _ => hw (y j)) (hn _ _)
+  have total w (hw : ∑ b, w b=1) : ∑ x, D w x = 1 := by
+    have he := avg_weighted_sum w (fun _ : X => (1:ℝ)) L (fun x y => law y x)
+    simpa only [one_mul,hM,avg_const w hw] using he.symm
+  have hmin : 1-∑ x, |D w₀ x-D w₁ x| ≤ ∑ x, min (D w₀ x) (D w₁ x) := by
+    rw [← total w₀ h0,← sum_sub_distrib]
+    apply sum_le_sum; intro x _
+    exact le_min (by linarith [abs_nonneg (D w₀ x-D w₁ x)]) (by linarith [le_abs_self (D w₀ x-D w₁ x)])
+  have point x : (m₁-m₀)*min (D w₀ x) (D w₁ x) ≤ D w₀ x*|T x-m₀|+D w₁ x*|T x-m₁| := by
+    have htri : m₁-m₀ ≤ |T x-m₀|+|T x-m₁| := by
+      have e := abs_sub_le m₁ (T x) m₀
+      rw [abs_of_nonneg (sub_nonneg.mpr hm),abs_sub_comm m₁ (T x),add_comm] at e
+      exact e
+    calc
+      _ ≤ (|T x-m₀|+|T x-m₁|)*min (D w₀ x) (D w₁ x) :=
+        mul_le_mul_of_nonneg_right htri (le_min (pos _ h₀ _) (pos _ h₁ _))
+      _ ≤ _ := by
+        rw [add_mul]
+        exact add_le_add (by rw [mul_comm]; exact mul_le_mul_of_nonneg_right (min_le_left _ _) (abs_nonneg _))
+          (by rw [mul_comm]; exact mul_le_mul_of_nonneg_right (min_le_right _ _) (abs_nonneg _))
+  have comp w (hw : ∀ b, 0 ≤ w b) (hw1 : ∑ b,w b=1) m :
+      (∑ x, D w x*|T x-m|) ≤ avg w L (fun y => ∑ x,law y x*|T x-target y|)
+        +avg w L (fun y => |target y-m|) := by
+    have he := avg_weighted_sum w (fun x => |T x-m|) L (fun x y => law y x)
+    rw [show (∑ x, D w x*|T x-m|)=avg w L (fun y => ∑ x, |T x-m| *law y x) by
+      simpa only [D,mul_comm] using he.symm]
+    have hc := linear_avg w hw1 L (fun y => ∑ x, law y x*|T x-target y|) (fun y => |target y-m|) 1 1 0
+    simp only [one_mul,add_zero] at hc
+    rw [← hc]
+    apply avg_mono hw
+    intro y
+    calc
+      _ ≤ ∑ x, law y x * (|T x-target y|+|target y-m|) := by
+        apply sum_le_sum; intro x _
+        rw [mul_comm]
+        exact mul_le_mul_of_nonneg_left (abs_sub_le _ _ _) (hn _ _)
+      _ = _ := by simp only [mul_add,sum_add_distrib,← sum_mul,hM,one_mul]
+  have h : (m₁-m₀)*(1-∑ x, |D w₀ x-D w₁ x|) ≤ ∑ x, (D w₀ x*|T x-m₀|+D w₁ x*|T x-m₁|) :=
+    (mul_le_mul_of_nonneg_left hmin (sub_nonneg.mpr hm)).trans (by
+      rw [mul_sum]
+      exact sum_le_sum fun x _ => point x)
+  rw [sum_add_distrib] at h
+  dsimp only
+  linarith only [h,comp _ h₀ h0 m₀,comp _ h₁ h1 m₁]
+
+end CriticalSliced.Hybrid
+
+
+/-! Minimax separation for the full finite multinomial block experiment. -/
+namespace CriticalSliced.Blocks
+open Finset CriticalSliced.Hybrid CriticalSliced.FixedSample
+
+theorem difficult_law {β : Type*} [Fintype β] [Nonempty β] (N K L : ℕ)
+    (p q t : β → ℝ) (hp : ∀ a,0 ≤ p a) (hq : ∀ a,0 ≤ q a)
+    (hp1 : ∑ a,p a=1) (hq1 : ∑ a,q a=1) (ht : ∀ a, |t a| ≤ 1)
+    (hmom : ∀ k ≤ K, (∑ a, p a*t a^k) = ∑ a, q a*t a^k)
+    (ω δ : Fin L → ℝ) (hω : ∀ i,0<ω i) (hsum : ∑ i,ω i ≤ 1)
+    (hδ : ∀ i,0 ≤ δ i) (hsmall : ∀ i,δ i ≤ ω i/2)
+    (hscale : ∀ i,(N:ℝ)*(4*(δ i)^2/ω i) ≤ (K:ℝ)/64)
+    (A g : ℝ) (hA : 0 ≤ A) (hg : 0 ≤ g)
+    (hgap : g ≤ (∑ a,q a*|t a|) - ∑ a,p a*|t a|)
+    (hclose : (L:ℝ)*(2*Real.sqrt ((Real.exp (1/8)/8)^K)) ≤ 1/4)
+    (hconc : 2*Real.sqrt (L:ℝ) ≤ (L:ℝ)*g/4)
+    (T : (Fin N → Outcome L) → ℝ) :
+    ∃ u : Fin L → ℝ, (∀ i, |u i| ≤ 1) ∧ A*(L:ℝ)*g/4 ≤ 
+      ∑ x, wordMass N (mass ω δ u) x * |T x - A * (∑ i, |u i|)| := by
+  classical
+  let f := fun a => |t a|
+  let target := fun y : Fin L → β => A * ∑ i, f (y i)
+  let D := fun (y : Fin L → β) => wordMass N (mass ω δ (t ∘ y))
+  let m := fun (w : β → ℝ) => (∑ a, w a*f a)
+  let M := fun (w : β → ℝ) => A*(L:ℝ)*m w
+  let loss := fun y => ∑ x, D y x * |T x-target y|
+  have dn y x : 0 ≤ D y x := prod_nonneg fun j _ => mass_nonneg hsum hδ hsmall (fun i => ht (y i)) _
+  have dt y : ∑ x, D y x=1 := by simp only [D,wordMass,word_sum N (mass ω δ (t ∘ y)),mass_sum,one_pow]
+  have delta : A*(L:ℝ)*g ≤ M q-M p := by
+    calc
+      _ ≤ (A*(L:ℝ))*(m q-m p) := mul_le_mul_of_nonneg_left hgap (by positivity)
+      _ = _ := by dsimp [M]; ring
+  have dg : M p ≤ M q := by linarith [show 0 ≤ A*(L:ℝ)*g by positivity]
+  have rc := bayes_absolute p q hp hq hp1 hq1 L D dn dt target T (M p) (M q) dg
+  have sd (w : β → ℝ) (hn : ∀ a,0 ≤ w a) (hw : ∑ a,w a=1) :
+      avg w L (fun y => |target y-M w|) ≤ A*Real.sqrt (L:ℝ) := by
+    have e y : target y-M w=A*deviation (m w) f y := by
+      dsimp [target,M,deviation]
+      rw [sum_sub_distrib]
+      simp; ring
+    simp only [e,abs_mul,abs_of_nonneg hA]
+    rw [avg_explicit]
+    calc
+      _ = A * avg w L (fun y => |deviation (m w) f y|) := by
+        rw [avg_explicit,mul_sum]
+        apply sum_congr rfl; intro y _; ring
+      _ ≤ _ := mul_le_mul_of_nonneg_left
+        (product_mean_deviation w f hn hw (fun a => ⟨abs_nonneg _,ht a⟩) L) hA
+  have cd := (multinomial_mixtures N K L p q t hp hq hp1 hq1 ht hmom ω δ hω hsum hδ hsmall hscale).trans hclose
+  let TV := ∑ x, |avg p L (fun u => D u x)-avg q L (fun u => D u x)|
+  change TV ≤ 1/4 at cd
+  have hprod : (A*(L:ℝ)*g)*(3/4) ≤ (M q-M p)*(1-TV) :=
+    mul_le_mul delta (by linarith) (by norm_num) (sub_nonneg.mpr dg)
+  change (M q-M p)*(1-TV) ≤ avg p L loss+avg q L loss+
+    avg p L (fun y => |target y-M p|)+avg q L (fun y => |target y-M q|) at rc
+  obtain ⟨y,_,hy⟩ := (univ : Finset (Fin L → β)).exists_max_image loss univ_nonempty
+  have bound w (hw : ∀ a,0 ≤ w a) (hw1 : ∑ a,w a=1) : avg w L loss ≤ loss y := by
+    exact (avg_mono hw L loss (fun _ => loss y) (fun v => hy v (mem_univ v))).trans_eq (avg_const w hw1 L _)
+  refine ⟨t ∘ y, fun i => ht _, ?_⟩
+  change A*(L:ℝ)*g/4 ≤ loss y
+  have spread := mul_le_mul_of_nonneg_left hconc hA
+  have sp : 2*(A*Real.sqrt (L:ℝ)) ≤ A*(L:ℝ)*g/4 := calc
+    _ = A*(2*Real.sqrt (L:ℝ)) := by ring
+    _ ≤ _ := spread
+    _ = _ := by ring
+  linarith only [hprod, rc, sd p hp hp1, sd q hq hq1, bound p hp hp1, bound q hq hq1, sp]
+
+end CriticalSliced.Blocks
