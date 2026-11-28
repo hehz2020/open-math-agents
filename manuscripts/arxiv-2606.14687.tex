@@ -1,0 +1,84 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[letterpaper,margin=0.94in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=black,urlcolor=blue!45!black]{hyperref}
+\setlength{\parskip}{0.32em}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{2em}
+\setcounter{secnumdepth}{1}
+\raggedbottom
+\begin{document}
+\hypersetup{pdftitle={A counterexample to Gaussian fluctuations of spiked eigenvectors},pdfauthor={Hengzhi He; prepared with Codex},pdfsubject={Working mathematical note}}
+\begin{center}{\LARGE\bfseries A counterexample to Gaussian fluctuations of spiked eigenvectors\par}\vspace{0.7em}
+Hengzhi He \quad $\cdot$ \quad Working note prepared with Codex\\[0.3em]
+{\small November 27, 2026}\end{center}
+We consider Conjecture 1.19 of D. Kunisky in \emph{Lehner's operator norm formulas, semidefinite programming, and spiked matrix models}, \href{https://arxiv.org/abs/2606.14687}{arXiv:2606.14687}. All Gaussian variables or ensembles introduced as different ingredients below are independent. All matrices are real symmetric. The notation $o_{\mathbb P}(1)$ denotes convergence to zero in probability.
+
+\paragraph{Theorem.}
+There exist centered Gaussian noise matrices $W_d$ with
+$\mathbb E W_d^2=I$ and
+$v(W_d)=\|\operatorname{Cov}(\operatorname{vec}W_d)\|^{1/2}
+=o((\log d)^{-3/2})$, and a rank-one spike $2aa^\top$ with deterministic unit vector $a$, for which the dual optimizer in Conjecture 1.19 is unique in each dimension. Let $S_d^*$ be this optimizer and set $\Sigma_d=S_d^*-(1-2^{-2})aa^\top$. There exist bounded deterministic one-row tests $R_d$ for which $R_da=0$ and $dR_d\Sigma_dR_d^\top\to1$, yet $\sqrt d\,R_d\widehat v$ fails to converge to $\mathcal N(0,1)$. Here $\widehat v$ is the leading unit eigenvector, oriented to have positive overlap with $a$.
+
+\paragraph{Construction.}
+For sufficiently large $d$, partition the coordinates into three blocks whose sizes differ by at most one. Denote one coordinate vector from each block by $a,b,c$, respectively. Define $F_{uv}=uv^\top+vu^\top$. Let $H=H_1\oplus H_2\oplus H_3$, with the three blocks distributed as normalized GOE: in a block of size $m$, the independent upper triangular entries have variances $1/(m+1)$ off the diagonal and $2/(m+1)$ on the diagonal. Thus $\mathbb EH_j^2=I_m$. Write $k_i$ for the degree of vertex $i$ in the path $a$--$b$--$c$, with $k_i=0$ elsewhere. Put $\varepsilon=d^{-1/4}$ and set
+\[
+ D_{ii}=\varepsilon\sqrt{2-k_i}\,Z_i,\qquad
+ W_0=\sqrt{1-2\varepsilon^2}\,H+D
+        +\varepsilon g F_{ab}+\varepsilon h F_{bc},
+\]
+where the $Z_i,g,h$ are standard normal. The independent diagonal and edge terms contribute a combined $2\varepsilon^2 I$ to $\mathbb E W_0^2$. In particular, $\mathbb E W_0^2=I$. For an independent full normalized GOE matrix $J_d$, take
+\[
+ \delta=d^{-2},\qquad W=\sqrt{1-\delta^2}\,W_0+\delta J_d .
+\]
+This gives $\mathbb EW^2=I$. The full Gaussian component gives $W$ a density on the real symmetric matrices, so the leading eigenvalue is simple and the overlap of its unit eigenvector with $a$ is nonzero almost surely. For the finitely many small dimensions use a normalized GOE without the added path. One may take $R_d=0$ in those dimensions.
+
+The covariance operator of $\operatorname{vec}H$ has norm $O(d^{-1})$. The extra diagonal directions have variance at most $2\varepsilon^2$, and the two bridge directions are Hilbert--Schmidt orthogonal, each with squared Hilbert--Schmidt norm two. Therefore
+$\|\operatorname{Cov}(\operatorname{vec}W)\|=O(d^{-1}+\varepsilon^2)$ and $v(W)=O(d^{-1/4})$. The same bound holds for $W_0$.
+
+\paragraph{Uniqueness of the dual optimizer.}
+Write $\Phi(S)=\mathbb E[WSW]$. For Hermitian $S\succeq0$,
+\[
+ \Phi(S)\succeq\frac{\delta^2}{d+1}\big(\operatorname{Tr}(S)I+S^\top\big)
+ \succeq\frac{\delta^2}{d+1}\operatorname{Tr}(S)I .
+\]
+The coefficient matrices have trivial common kernel, since their squared sum is $I$. By Kunisky's Theorem 1.9 the small primal SDP attains its infimum. Fix one optimizer $(c_*,Z)$. Kunisky's Lemma 4.4 yields $Z\succ0$ and $S=Z\Phi(S)Z$ for every dual optimizer $S\succeq0$, with $\operatorname{Tr}S=1$. The map $T\mapsto Z\Phi(T)Z$ takes every nonzero positive semidefinite matrix to a positive definite one. All dual optimizers are therefore positive definite. If two distinct ones $S_1,S_2$ existed, the maximal $t\ge0$ with $S_1-tS_2\succeq0$ would give a singular, nonzero, positive semidefinite fixed point, a contradiction. This proves uniqueness. The same lemma gives $T=Z\Phi(S)$, so the second dual variable is uniquely determined as well.
+
+\paragraph{The limit law on the third marked coordinate.}
+Let $\lambda$ and $x$ be the top eigenvalue and a unit top eigenvector of $2aa^\top+W_0$, with $x_a=a^\top x\ge0$. Kunisky's Theorem 1.16, applied to $W_0$, gives
+$\lambda\to 5/2$ and $x_a\to\sqrt3/2$ in probability. For each unbridged block
+$B_j=\sqrt{1-2\varepsilon^2}\,H_j+D_j$ we have $\|B_j-H_j\|=o_{\mathbb P}(1)$, since $\|D\|=O_{\mathbb P}(\varepsilon\sqrt{\log d})$. Also $\|W_0\|\le 2+o_{\mathbb P}(1)$ by the GOE spectral edge and the vanishing operator norms of the two bridges.
+
+Define $q_b=b^\top(\lambda I-B_2)^{-1}b$ and $q_c=c^\top(\lambda I-B_3)^{-1}c$, using block coordinates. Both tend to $1/2$ in probability. Indeed, resolvent continuity away from the spectral edge permits replacement of $\lambda$ by $5/2$ and $B_j$ by $H_j$. At this fixed spectral parameter GOE orthogonal invariance and the semicircle law imply convergence of the diagonal resolvent to $\big(5/2-\sqrt{(5/2)^2-4}\big)/2=1/2$. For example, conditional on the eigenvalues the coordinate weights have the squared components of a uniform unit vector, and their weighted average concentrates about the normalized trace. All inverse operations here hold on events whose probabilities tend to one.
+
+The eigenvector equations in blocks 2 and 3 give the exact scalar relations
+\[
+ x_b=q_b(\varepsilon g x_a+\varepsilon h x_c),
+ \qquad x_c=q_c\varepsilon h x_b .
+\]
+It follows that
+\[
+ \sqrt d\,x_c
+ =\frac{gh\,q_bq_c x_a}{1-\varepsilon^2 h^2 q_bq_c}
+ \ \Longrightarrow\ \frac{\sqrt3}{8}GH,
+\]
+where $G,H$ are independent standard normals. Slutsky's theorem applies although the other factors depend on $g,h$. By interlacing, the second eigenvalue of the spiked matrix is at most $\|W_0\|$. Its largest eigenvalue is consequently separated with probability tending to one. Since $\|W-W_0\|=O_{\mathbb P}(d^{-2})$, the Davis--Kahan bound transfers the displayed limit to $c^\top\widehat v$ for the leading eigenvector of $2aa^\top+W$, with the same sign convention. The product $GH$ is non-Gaussian: its variance is one and its fourth moment is nine.
+
+\paragraph{Normalization of the test direction.}
+Let $S_d^*$ be the unique dual optimizer, $s_d=d c^\top S_d^* c$, and recall that $\Sigma_d=S_d^*-(1-2^{-2})aa^\top$. Since $c\perp a$, the subtraction does not affect this test direction.
+
+The matrix law and spike are invariant under conjugation by any diagonal sign matrix. Thus $S_d^*$ is diagonal by uniqueness, and averaging sign conjugates of a primal optimizer in the convex small SDP gives a diagonal primal optimizer $Z=\operatorname{diag}(z_i)$. As $S_d^*\succ0$, the complementary slackness relation in Lemma 4.4 yields
+$c_* I=2aa^\top+\Phi(Z)+Z^{-1}$. The primal test $Z=I$ gives $c_*\le4$, so $z_i\ge1/4$. Put $P_{ij}=\mathbb EW_{ij}^2$. The fixed-point equation $S^*=Z\Phi(S^*)Z$ then reads $S^*_{ii}=z_i^2\sum_j P_{ij}S^*_{jj}$. Both path edges have variance at least $(1-\delta^2)\varepsilon^2$. Consequently,
+\[
+ s_d\ge4^{-4}(1-\delta^2)^2 S^*_{aa}.
+\]
+In the reduced dual objective of Theorem 1.9, the trace norm of $(S^*)^{1/2}\Phi(S^*)^{1/2}$ is at most one by Schatten Cauchy--Schwarz, because $\operatorname{Tr}S^*=\operatorname{Tr}\Phi(S^*)=1$. Thus $c_*\le2S^*_{aa}+2$. Applying Theorem 1.16 to the free spectral edge yields $c_*\to5/2$ and therefore $\liminf S^*_{aa}\ge1/4$.
+
+It follows that $R_d=c^\top/\sqrt{s_d}$ is a bounded deterministic test and $dR_d\Sigma_dR_d^\top=1$ in all sufficiently large dimensions. Extract any subsequence along which $s_d^{-1/2}\to t\in[0,\infty)$. The scaled projection along this subsequence converges to $t\sqrt{3}\,GH/8$. For $t>0$ it has fourth standardized moment nine, and for $t=0$ it vanishes. Neither limit is $\mathcal N(0,1)$. This contradicts the asserted conclusion with $\Gamma=1$.
+
+The covariance hypothesis permits entries of size $d^{-1/4}$. Along two consecutive edges of this size the product of the two Gaussian entries contributes at precisely the $d^{-1/2}$ scale of the proposed central limit theorem.
+
+\paragraph{Source.} Dmitriy Kunisky, \emph{Lehner's operator norm formulas, semidefinite programming, and spiked matrix models} (2026). Theorem 1.9 gives the primal and dual formulas, Lemma 4.4 gives complementary slackness, and Theorem 1.16 gives the first-order spiked limits. The conjecture addressed here is Conjecture 1.19. \href{https://arxiv.org/pdf/2606.14687}{Author's paper}.
+
+\end{document}
