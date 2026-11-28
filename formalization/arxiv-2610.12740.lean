@@ -29,6 +29,10 @@ import Mathlib.Algebra.Order.Field.Basic
 import Mathlib.Data.Nat.Choose.Central
 import Mathlib.Algebra.BigOperators.Group.Finset.Sigma
 import Mathlib.Data.Fintype.Prod
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.Order.BigOperators.Ring.Finset
+import Mathlib.Analysis.SpecialFunctions.Log.Basic
+import Mathlib.Data.Nat.Choose.Sum
 
 /-!
 # Intermediate theorems on critical sliced Wasserstein risk
@@ -1764,3 +1768,172 @@ theorem matchedPriors (K : ℕ) (hK : 0 < K) :
 end TranCritical.Stencil
 
 end
+
+/-!
+Fixed sample comparison for a single perturbed block of a finite alphabet.
+The sample size is deterministic throughout.
+-/
+namespace CriticalSliced.FixedSample
+
+open Finset
+variable {α ι : Type*} [Fintype α]
+
+noncomputable def wordMass (N : ℕ) (q : α → ℝ) (x : Fin N → α) : ℝ :=
+  ∏ j, q (x j)
+
+noncomputable def likelihood (N : ℕ) (h : α → ℝ) (u : ℝ) (x : Fin N → α) : ℝ :=
+  ∏ j, (1 + u * h (x j))
+
+theorem word_sum (N : ℕ) (f : α → ℝ) :
+    ∑ x : Fin N → α, (∏ j, f (x j)) = (∑ a, f a)^N := by
+  classical
+  simpa using (Finset.sum_pow' (univ : Finset α) f N).symm
+
+theorem likelihood_inner (N : ℕ) (q h : α → ℝ) (b : ℝ) (hq : ∑ a, q a = 1)
+    (hh : ∑ a, q a * h a = 0) (hv : ∑ a, q a * h a ^ 2 = b) (u v : ℝ) :
+    ∑ x, wordMass N q x * likelihood N h u x * likelihood N h v x =
+      (1 + b*u*v)^N := by
+  classical
+  have one_draw : ∑ a, q a * (1 + u*h a) * (1 + v*h a) = 1 + b*u*v := by
+    calc
+      _ = ∑ a, (q a + (u+v)*(q a*h a) + (u*v)*(q a*h a^2)) := by
+        apply sum_congr rfl
+        intro a _
+        ring
+      _ = _ := by rw [sum_add_distrib, sum_add_distrib, ← mul_sum, ← mul_sum, hq, hh, hv]; ring
+  simp only [wordMass, likelihood, ← prod_mul_distrib]
+  rw [word_sum N (fun a => q a * (1 + u*h a) * (1 + v*h a)), one_draw]
+
+private theorem binomial (N : ℕ) (t : ℝ) :
+    (1+t)^N = ∑ j ∈ range (N+1), (N.choose j : ℝ) * t^j := by
+  simpa only [one_pow, mul_one, mul_comm, add_comm] using (add_pow t 1 N)
+
+theorem square_moment_identity (N : ℕ) (q h : α → ℝ) (b : ℝ) (hq : ∑ a, q a = 1)
+    (hh : ∑ a, q a * h a = 0) (hv : ∑ a, q a * h a^2 = b)
+    (s : Finset ι) (w u : ι → ℝ) :
+    ∑ x, wordMass N q x * (∑ i ∈ s, w i * likelihood N h (u i) x)^2 =
+      ∑ j ∈ range (N+1), ((N.choose j : ℝ)*b^j) * (∑ i ∈ s, w i * u i^j)^2 := by
+  classical
+  let L := likelihood N h
+  let Q := wordMass N q
+  change (∑ x, Q x * (∑ i ∈ s, w i * L (u i) x)^2) = _
+  calc
+    _ = ∑ i ∈ s, ∑ l ∈ s, w i * w l * (∑ x, Q x * L (u i) x * L (u l) x) := by
+      simp only [pow_two, sum_mul, mul_sum]
+      rw [sum_comm]
+      apply sum_congr rfl
+      intro i _
+      rw [sum_comm]
+      apply sum_congr rfl
+      intro l _
+      apply sum_congr rfl
+      intro x _
+      ring
+    _ = ∑ i ∈ s, ∑ l ∈ s, ∑ j ∈ range (N+1),
+          ((N.choose j : ℝ)*b^j) * ((w i*u i^j)*(w l*u l^j)) := by
+      apply sum_congr rfl
+      intro i _
+      apply sum_congr rfl
+      intro l _
+      rw [show (∑ x, Q x * L (u i) x * L (u l) x) = (1 + b * u i * u l)^N from
+        likelihood_inner N q h b hq hh hv _ _, binomial, mul_sum]
+      apply sum_congr rfl
+      intro j _
+      simp only [mul_pow]
+      ring
+    _ = _ := by
+      calc
+        _ = ∑ i ∈ s, ∑ j ∈ range (N+1), ∑ l ∈ s,
+            ((N.choose j : ℝ)*b^j) * ((w i*u i^j)*(w l*u l^j)) :=
+          sum_congr rfl fun _ _ => sum_comm
+        _ = _ := by
+          rw [sum_comm]
+          simp only [pow_two, sum_mul, mul_sum]
+          apply sum_congr rfl; intro j _
+          apply sum_congr rfl; intro i _
+          apply sum_congr rfl; intro l _
+          ring
+
+theorem matched_square_bound (N K : ℕ) (q h : α → ℝ) (b z : ℝ)
+    (hq : ∑ a, q a = 1) (hh : ∑ a, q a * h a = 0) (hv : ∑ a, q a * h a^2 = b)
+    (hb : 0 ≤ b) (hz : 1 ≤ z) (s : Finset ι) (w u : ι → ℝ)
+    (matched : ∀ j ≤ K, ∑ i ∈ s, w i*u i^j = 0) (mass : ∑ i ∈ s, |w i| ≤ 2)
+    (supp : ∀ i ∈ s, |u i| ≤ 1) :
+    z^K * (∑ x, wordMass N q x * (∑ i ∈ s, w i*likelihood N h (u i) x)^2) ≤
+      4 * (1+z*b)^N := by
+  rw [square_moment_identity N q h b hq hh hv, binomial, mul_sum, mul_sum]
+  apply sum_le_sum
+  intro j _
+  have hmoment : |∑ i ∈ s, w i*u i^j| ≤ 2 := by
+    apply (abs_sum_le_sum_abs _ _).trans
+    apply le_trans _ mass
+    apply sum_le_sum
+    intro i hi
+    rw [abs_mul, abs_pow]
+    exact mul_le_of_le_one_right (abs_nonneg _) (pow_le_one₀ (abs_nonneg _) (supp i hi))
+  have hz0 : 0 ≤ z := by linarith
+  by_cases hj : j ≤ K
+  · rw [matched j hj]
+    simp only [ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, mul_zero]
+    positivity
+  · have hj' : z^K ≤ z^j := pow_le_pow_right₀ hz (by omega)
+    have hm : (∑ i ∈ s, w i*u i^j)^2 ≤ 4 := by
+      rw [abs_le] at hmoment
+      nlinarith [mul_nonneg (sub_nonneg.mpr hmoment.2) (sub_nonneg.mpr hmoment.1)]
+    have h := mul_le_mul hj' hm (sq_nonneg _) (pow_nonneg hz0 j)
+    have h' := mul_le_mul_of_nonneg_left h (by positivity : 0 ≤ (N.choose j : ℝ)*b^j)
+    rw [mul_pow]
+    calc
+      _ = ((N.choose j : ℝ)*b^j) * (z^K * (∑ i ∈ s, w i*u i^j)^2) := by ring
+      _ ≤ _ := h'
+      _ = _ := by ring
+
+theorem weighted_l1_square_le {β : Type*} [Fintype β] (q t : β → ℝ)
+    (hn : ∀ x, 0 ≤ q x) (ht : ∑ x, q x = 1) :
+    (∑ x, q x * |t x|)^2 ≤ ∑ x, q x * t x^2 := by
+  have hh := sum_mul_sq_le_sq_mul_sq (univ : Finset β)
+    (fun x => Real.sqrt (q x)) (fun x => Real.sqrt (q x) * |t x|)
+  have hleft x : Real.sqrt (q x) * (Real.sqrt (q x) * |t x|) = q x * |t x| := by
+    rw [← mul_assoc, Real.mul_self_sqrt (hn _)]
+  simpa only [hleft, mul_pow, Real.sq_sqrt (hn _), sq_abs, ht, one_mul] using hh
+
+/-- The squared L1 discrepancy of two full fixed-size mixture word laws.
+After one block is perturbed, its single-draw second moment b is of order K/N. -/
+theorem critical_fixed_sample_l1 (N K : ℕ) (q h : α → ℝ) (b : ℝ)
+    (hq0 : ∀ a, 0 ≤ q a) (hq : ∑ a, q a = 1) (hh : ∑ a, q a*h a = 0)
+    (hv : ∑ a, q a*h a^2 = b) (hb : 0 ≤ b) (hscale : (N:ℝ)*b ≤ (K:ℝ)/64)
+    (s : Finset ι) (w u : ι → ℝ) (matched : ∀ j ≤ K, ∑ i ∈ s, w i*u i^j = 0)
+    (mass : ∑ i ∈ s, |w i| ≤ 2) (supp : ∀ i ∈ s, |u i| ≤ 1) :
+    (∑ x, |∑ i ∈ s, w i * wordMass N (fun a => q a * (1 + u i * h a)) x|)^2 ≤
+      4 * (Real.exp (1/8) / 8)^K := by
+  classical
+  let Q := wordMass N q
+  let D := fun x => ∑ i ∈ s, w i * likelihood N h (u i) x
+  have hQ x : 0 ≤ Q x := Finset.prod_nonneg (fun j _ => hq0 (x j))
+  have hQsum : ∑ x, Q x = 1 := by simp [Q, wordMass, word_sum N q, hq]
+  have hfactor x : |∑ i ∈ s, w i * wordMass N (fun a => q a * (1 + u i * h a)) x| =
+      Q x * |D x| := by
+    rw [← abs_of_nonneg (hQ x), ← abs_mul]
+    congr 1
+    simp only [Q, D, wordMass, likelihood, Finset.prod_mul_distrib, Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro i _
+    ring
+  simp_rw [hfactor]
+  apply (weighted_l1_square_le Q D hQ hQsum).trans
+  have h := matched_square_bound N K q _ b 8 hq hh hv hb (by norm_num) s w u matched mass supp
+  have hpow : (1+8*b)^N ≤ Real.exp ((K:ℝ)*(1/8)) := by
+    calc
+      _ ≤ (Real.exp (8*b))^N :=
+        pow_le_pow_left₀ (by positivity) (by linarith only [Real.add_one_le_exp (8*b)]) N
+      _ = Real.exp ((N:ℝ)*(8*b)) := (Real.exp_nat_mul _ _).symm
+      _ ≤ _ := Real.exp_le_exp.mpr (by linarith)
+  rw [Real.exp_nat_mul] at hpow
+  change (∑ x, Q x * D x ^ 2) ≤ _
+  rw [div_pow, ← mul_div_assoc, le_div_iff₀ (by positivity)]
+  calc
+    _ = (8:ℝ)^K * (∑ x, Q x * D x^2) := mul_comm _ _
+    _ ≤ _ := h
+    _ ≤ _ := mul_le_mul_of_nonneg_left hpow (by norm_num)
+
+end CriticalSliced.FixedSample
