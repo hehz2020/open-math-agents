@@ -3532,3 +3532,378 @@ theorem dimension_free_block_lower {d : ℕ} (N M l : ℕ) (hN : 0<N) (hl : 16�
     dsimp [A]; rw [← norm]; ring
   exact amp ▸ result
 end TranAtomicAxis
+
+namespace OMA.S_arxiv_2610_12740
+open MeasureTheory
+open scoped ENNReal
+
+private theorem transportPower_swap_le (p : ℝ) (μ ν : Measure ℝ) :
+    transportPower p μ ν ≤ transportPower p ν μ := by
+  unfold transportPower
+  apply le_iInf
+  intro γ
+  let δ := γ.val.map Prod.swap
+  have hf : δ.fst = μ := by
+    unfold δ Measure.fst
+    rw [Measure.map_map measurable_fst measurable_swap]
+    exact γ.property.2
+  have hs : δ.snd = ν := by
+    unfold δ Measure.snd
+    rw [Measure.map_map measurable_snd measurable_swap]
+    exact γ.property.1
+  apply iInf_le_of_le ⟨δ,hf,hs⟩
+  dsimp only [Subtype.coe_mk,δ]
+  rw [lintegral_map (by fun_prop) measurable_swap]
+  exact le_of_eq (lintegral_congr (fun z => by simp [abs_sub_comm z.2 z.1]))
+
+/-- Symmetry of the cost as defined by the infimum over projected couplings. -/
+theorem transportPower_swap (p : ℝ) (μ ν : Measure ℝ) :
+    transportPower p μ ν = transportPower p ν μ :=
+  le_antisymm (transportPower_swap_le p μ ν) (transportPower_swap_le p ν μ)
+
+/-- Reversing the laws preserves the sphere-averaged target. -/
+theorem slicedPower_swap {d : ℕ} (p : ℝ) (μ ν : ProbabilityMeasure (Point d)) :
+    slicedPower p μ ν = slicedPower p ν μ :=
+  lintegral_congr (fun _ => transportPower_swap p _ _)
+
+private theorem minimaxRisk_swap_le (d n m : ℕ) (p b : ℝ) :
+    minimaxRisk d n m p b ≤ minimaxRisk d m n p b := by
+  unfold minimaxRisk
+  apply le_iInf
+  intro T
+  apply iInf_le_of_le ⟨T.val ∘ Prod.swap,T.property.comp measurable_swap⟩
+  apply iSup_le
+  intro μ
+  apply iSup_le
+  intro ν
+  apply le_iSup_of_le ν
+  apply le_iSup_of_le μ
+  rw [slicedPower_swap p μ.val ν.val]
+  let f : Sample d m n → ℝ≥0∞ := fun z => ENNReal.ofReal |T.val z - (slicedPower p ν.val μ.val).toReal|
+  have hT := T.property
+  have hf : Measurable f := by dsimp [f]; fun_prop
+  exact le_of_eq ((Measure.measurePreserving_swap (μ := Measure.pi fun _ : Fin n => (μ.val : Measure (Point d)))
+    (ν := Measure.pi fun _ : Fin m => (ν.val : Measure (Point d)))).lintegral_comp hf)
+
+/-- Swapping samples and their sizes preserves the original minimax risk. -/
+theorem minimaxRisk_swap (d n m : ℕ) (p b : ℝ) :
+    minimaxRisk d n m p b = minimaxRisk d m n p b :=
+  le_antisymm (minimaxRisk_swap_le d n m p b) (minimaxRisk_swap_le d m n p b)
+
+end OMA.S_arxiv_2610_12740
+
+namespace TranAtomicAxis
+open OMA.S_arxiv_2610_12740 CriticalSliced.Blocks
+open scoped ENNReal
+
+/-- Round a real number of shells down to a power of four, losing at most
+a factor four. The lower threshold is exactly what the block lemma uses. -/
+theorem select_shell_count {x : ℝ} (hx : (4:ℝ)^16 ≤ x) :
+    ∃ l : ℕ, 16 ≤ l ∧ (4:ℝ)^l ≤ x ∧ x ≤ 4*(4:ℝ)^l := by
+  let q := ⌊x⌋₊
+  have hq : 4^16 ≤ q := Nat.le_floor (by exact_mod_cast hx)
+  have hq0 : q ≠ 0 := by omega
+  refine ⟨Nat.log 4 q,(Nat.le_log_iff_pow_le (by decide) hq0).mpr hq,?_,?_⟩
+  · have h := Nat.pow_log_le_self 4 hq0
+    exact (show (4:ℝ)^Nat.log 4 q ≤ q by exact_mod_cast h).trans (Nat.floor_le (by linarith [show (0:ℝ) ≤ 4^16 by positivity]))
+  · have h := Nat.lt_pow_succ_log_self (by decide : 1 < 4) q
+    have h' : (q:ℝ)+1 ≤ (4:ℝ)^(Nat.log 4 q + 1) := by exact_mod_cast h
+    linarith [Nat.lt_floor_add_one x,show (4:ℝ)^(Nat.log 4 q+1)=4*(4:ℝ)^Nat.log 4 q by rw [pow_succ,mul_comm]]
+
+/-- A logarithmic number of shells satisfies the occupancy requirement even
+in the rarest cell. The bound holds simultaneously at every shell. -/
+theorem logarithmic_shell_sizes (N l : ℕ) {p : ℝ} (hN : 0<N) (hp : 1≤p)
+    (hL : (4:ℝ)^l*(8*p) ≤ Real.log N) :
+    ∀ i : Fin (4^l), (8*l:ℝ) ≤ 128*N*shellMass p i.val := by
+  intro i
+  have npos : 0<(N:ℝ) := by exact_mod_cast hN
+  have ppos : 0<p := by linarith
+  have ij : (i.val:ℝ)+1 ≤ (4:ℝ)^l := by exact_mod_cast i.isLt
+  have lL : (l:ℝ) ≤ (4:ℝ)^l := by
+    clear hL i ij
+    induction l with
+    | zero => norm_num
+    | succ k ih =>
+      rw [Nat.cast_succ,pow_succ]
+      linarith [one_le_pow₀ (by norm_num : (1:ℝ)≤4) (n := k)]
+  have rad : 0<((2:ℝ)^(i.val+1))^p := by positivity
+  have s : 0<Real.sqrt (N:ℝ) := Real.sqrt_pos.mpr npos
+  have logtwo : Real.log 2 ≤ 1 := by linarith [Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ)<2)]
+  have cell : (((2:ℝ)^(i.val+1))^p)^2 ≤ Real.sqrt N := by
+    apply (Real.log_le_log_iff (by positivity) s).mp
+    rw [Real.log_pow,Real.log_rpow (by positivity),Real.log_pow,Real.log_sqrt npos.le]
+    push_cast
+    have e := mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left logtwo (show 0≤(i.val:ℝ)+1 by positivity)) ppos.le
+    have j := mul_le_mul_of_nonneg_left ij ppos.le
+    nlinarith [mul_nonneg ((show 0≤(4:ℝ)^l by positivity)) ppos.le]
+  have shell : Real.sqrt N ≤ (N:ℝ)*shellMass p i.val := by
+    unfold shellMass
+    rw [inv_pow,← div_eq_mul_inv,le_div_iff₀ (sq_pos_of_pos rad)]
+    exact (mul_le_mul_of_nonneg_left cell s.le).trans_eq (by rw [← sq,Real.sq_sqrt npos.le])
+  have logs := Real.log_le_sub_one_of_pos s
+  rw [Real.log_sqrt npos.le] at logs
+  have L := mul_le_mul_of_nonneg_left hp (show 0≤(4:ℝ)^l by positivity)
+  linarith only [show (4:ℝ)^l*(8*p)=8*((4:ℝ)^l*p) by ring,hL,logs,L,lL,shell,s.le,
+    show 128*(N:ℝ)*shellMass p i.val=128*((N:ℝ)*shellMass p i.val) by ring]
+end TranAtomicAxis
+
+namespace TranAtomicAxis
+open OMA.S_arxiv_2610_12740
+open scoped ENNReal
+
+private theorem block_rate_algebra {b N L k p : ℝ} (hN : 0<N) (hL : 0<L) (hk : 0<k) :
+    3*(b/((2:ℝ)^p*Real.sqrt L)*Real.sqrt (8*k/(2*N))/16)*L/(100*(8*k)) =
+      (3/(6400*(2:ℝ)^p))*b*Real.sqrt (L/(N*k)) := by
+  have hroot : Real.sqrt (8*k/(2*N))=2*Real.sqrt k/Real.sqrt N := by
+    rw [show 8*k/(2*N) = 4*k/N by ring,Real.sqrt_div (by positivity),Real.sqrt_mul (by norm_num)]
+    norm_num
+  rw [hroot,Real.sqrt_div hL.le,Real.sqrt_mul hN.le]
+  have sL := Real.sqrt_pos.mpr hL
+  have sN := Real.sqrt_pos.mpr hN
+  have sk := Real.sqrt_pos.mpr hk
+  have sp : 0<(2:ℝ)^p := by positivity
+  field_simp
+  ring_nf
+  simp [Real.sq_sqrt hL.le,Real.sq_sqrt hk.le]
+  ring
+
+/-- The lower half of Tran's conjecture, with the sample threshold and
+comparison constant depending only on p. -/
+theorem critical_minimax_lower (p : ℝ) (hp : 1≤p) :
+    ∃ c : ℝ, 0<c ∧ ∃ N₀ : ℕ, ∀ d n m : ℕ, 0<d → 3 ≤ min n m → N₀ ≤ min n m →
+      ∀ b : ℝ, 0<b → ENNReal.ofReal (c*b*rate (min n m)) ≤ minimaxRisk d n m p b := by
+  let D := 8*p
+  have hD : 1 ≤ D := by dsimp [D]; linarith
+  have D0 : 0<D := by linarith
+  let a := 3/(6400*(2:ℝ)^p)
+  have a0 : 0<a := by dsimp [a]; positivity
+  have log4 := Real.log_pos (by norm_num : (1:ℝ)<4)
+  refine ⟨a*Real.sqrt (Real.log 4/(4*D)),by positivity,⌈Real.exp (D*(4:ℝ)^16)⌉₊,?_⟩
+  intro d n m hd hn hlarge b hb
+  let N := min n m
+  have N0 : 0<N := by dsimp [N]; omega
+  have n0 : 0<(N:ℝ) := by exact_mod_cast N0
+  have exponential : Real.exp (D*(4:ℝ)^16) ≤ (N:ℝ) :=
+    (Nat.le_ceil _).trans (by exact_mod_cast hlarge)
+  have huge : D*(4:ℝ)^16 ≤ Real.log N := by simpa using Real.log_le_log (Real.exp_pos _) exponential
+  have ln : 1 < Real.log N := by norm_num at huge; linarith
+  obtain ⟨l,hl,hL,hU⟩ := select_shell_count (x := Real.log N/D) ((le_div_iff₀ D0).mpr (by linarith))
+  let L := (4:ℝ)^l
+  have L0 : 0<L := by dsimp [L]; positivity
+  have l0 : 0<(l:ℝ) := by exact_mod_cast (show 0<l by omega)
+  have Lmax : L*D ≤ Real.log N := (le_div_iff₀ D0).mp hL
+  have Lmin : Real.log N ≤ 4*L*D := (div_le_iff₀ D0).mp hU
+  have logmax : (l:ℝ)*Real.log 4 ≤ Real.log (Real.log N) := by
+    rw [← Real.log_pow]
+    apply Real.log_le_log L0
+    exact (le_mul_of_one_le_right L0.le hD).trans Lmax
+  have loglog := Real.log_pos ln
+  have scalar : (Real.log 4/(4*D))*(Real.log N/((N:ℝ)*Real.log (Real.log N))) ≤ L/((N:ℝ)*l) := by
+    have q := mul_le_mul_of_nonneg_right Lmin (mul_nonneg l0.le log4.le)
+    have t := mul_le_mul_of_nonneg_left logmax (show 0 ≤ 4*L*D by positivity)
+    field_simp
+    nlinarith only [q.trans t]
+  let v : Direction d := ⟨EuclideanSpace.single (⟨0,hd⟩ : Fin d) (1:ℝ),by simp⟩
+  have one (M : ℕ) : ENNReal.ofReal ((a*Real.sqrt (Real.log 4/(4*D)))*b*rate N) ≤ minimaxRisk d N M p b := by
+    apply le_trans _ (dimension_free_block_lower N M l N0 hl p b hp hb v (logarithmic_shell_sizes N l N0 hp Lmax))
+    apply ENNReal.ofReal_le_ofReal
+    rw [block_rate_algebra n0 L0 l0]
+    unfold rate
+    calc
+      _ = (a*b)*Real.sqrt ((Real.log 4/(4*D))*(Real.log N/((N:ℝ)*Real.log (Real.log N)))) := by
+        rw [Real.sqrt_mul (by positivity)]; ring
+      _ ≤ (a*b)*Real.sqrt (L/((N:ℝ)*l)) := mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt scalar) (by positivity)
+  rcases le_total n m with h | h
+  · simpa only [N,min_eq_left h] using one m
+  · rw [minimaxRisk_swap d n m]
+    simpa only [N,min_eq_right h] using one n
+
+end TranAtomicAxis
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory ProbabilityTheory
+open scoped ENNReal NNReal
+
+/-- The count estimator for a positive difference of probabilities. The
+gate removes all contributions past the outer sample maximum. -/
+noncomputable def positivePartEstimate (k K η : ℝ) (A B : ℕ) : ℝ :=
+  let T := k*Real.sqrt (η*K/((A:ℝ)+B+K))
+  let Z := fun t : ℝ => (1+Complex.I*((t/k:ℝ):ℂ))^A*(1-Complex.I*((t/k:ℝ):ℂ))^B
+  let G := ((B:ℝ)-A)/(2*k)+(∫ t in (0:ℝ)..T, (1-(Z t).re)/t^2)/Real.pi
+  if B=0 then 0 else max 0 (min 1 (3-(A:ℝ)/((B:ℝ)+K)))*G
+
+theorem positivePartEstimate_zero {k K η : ℝ} (hK : 0<K) {A B : ℕ}
+    (h : B=0 ∨ 3*((B:ℝ)+K) ≤ A) : positivePartEstimate k K η A B=0 := by
+  rcases h with rfl | outside
+  · simp [positivePartEstimate]
+  by_cases z : B=0
+  · simp [positivePartEstimate,z]
+  have den : 0<(B:ℝ)+K := by positivity
+  have hdiv : 3 ≤ (A:ℝ)/((B:ℝ)+K) := (le_div_iff₀ den).mpr outside
+  have cap : min 1 (3-(A:ℝ)/((B:ℝ)+K)) ≤ 0 := (min_le_right _ _).trans (by linarith)
+  simp [positivePartEstimate,z,max_eq_left cap]
+
+/-- An inner-sample add-one difference can be nonzero only at thresholds
+with a positive outer count and inner count smaller than the taper limit. -/
+theorem positivePartEstimate_inner_support {k K η : ℝ} (hK : 0<K) {A B : ℕ}
+    (hne : positivePartEstimate k K η (A+1) B - positivePartEstimate k K η A B ≠ 0) :
+    0<B ∧ (A:ℝ)<3*((B:ℝ)+K) := by
+  by_contra! bad
+  have outside : B=0 ∨ 3*((B:ℝ)+K) ≤ A := by
+    by_cases h : B=0
+    · exact Or.inl h
+    · exact Or.inr (bad (Nat.pos_of_ne_zero h))
+  have succOutside : B=0 ∨ 3*((B:ℝ)+K) ≤ (A+1:ℕ) := outside.imp_right (fun z => by push_cast; linarith)
+  exact hne (by rw [positivePartEstimate_zero hK succOutside,positivePartEstimate_zero hK outside,sub_self])
+
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory
+
+private theorem cutoff_binomial_remainder (c : ℂ) (n : ℕ) :
+    ∃ R : ℝ → ℂ, Continuous R ∧ ∀ t : ℝ,
+      (1+c*(t:ℂ))^n=1+n*c*t+(t:ℂ)^2*R t := by
+  induction n with
+  | zero => exact ⟨fun _ => 0,continuous_const,by simp⟩
+  | succ n ih =>
+    obtain ⟨R,hR,eq⟩ := ih
+    refine ⟨fun t => (n:ℂ)*c^2+R t*(1+c*t),by fun_prop,?_⟩
+    intro t
+    rw [pow_succ,eq,Nat.cast_succ]
+    ring
+
+/-- The real Fourier numerator vanishes to second order at zero for every
+pair of observed counts. This supplies integrability at the lower endpoint
+of the interval used in the positive-part estimator. -/
+theorem positivePart_integrand_integrable (A B : ℕ) {k : ℝ} (hk : k≠0) (u v : ℝ) :
+    IntervalIntegrable (fun t : ℝ =>
+      (1-((1+Complex.I*((t/k:ℝ):ℂ))^A*(1-Complex.I*((t/k:ℝ):ℂ))^B).re)/t^2) volume u v := by
+  obtain ⟨F,hF,eF⟩ := cutoff_binomial_remainder Complex.I A
+  obtain ⟨G,hG,eG⟩ := cutoff_binomial_remainder (-Complex.I) B
+  let R := fun t : ℝ => F t+G t+
+    ((A:ℂ)*Complex.I+t*F t)*((B:ℂ)*(-Complex.I)+t*G t)
+  have hR : Continuous R := by dsimp [R]; fun_prop
+  have expansion (x : ℝ) : (1+Complex.I*(x:ℂ))^A*(1-Complex.I*(x:ℂ))^B =
+      1+((A:ℂ)-(B:ℂ))*Complex.I*x+(x:ℂ)^2*R x := by
+    rw [show 1-Complex.I*(x:ℂ)=1+(-Complex.I)*x by ring,eF,eG]
+    dsimp [R]; ring
+  have smooth : Continuous (fun t : ℝ => -(R (t/k)).re/k^2) := by fun_prop
+  apply (intervalIntegrable_congr_ae (g := fun t : ℝ => -(R (t/k)).re/k^2) _).mpr (smooth.intervalIntegrable u v)
+  filter_upwards [(volume.restrict (Set.uIoc u v)).ae_ne (0:ℝ)] with t ht
+  rw [expansion]
+  have hre : ((((A:ℂ)-(B:ℂ))*Complex.I)*((t/k:ℝ):ℂ)).re=0 := by simp [Complex.mul_re]
+  have quad : ((((t/k:ℝ):ℂ)^2)*R (t/k)).re=(t/k)^2*(R (t/k)).re := by
+    rw [← Complex.ofReal_pow,Complex.mul_re,Complex.ofReal_re,Complex.ofReal_im,zero_mul,sub_zero]
+  simp only [Complex.add_re,Complex.one_re,hre,quad,add_zero]
+  field_simp
+  <;> ring
+
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory ProbabilityTheory
+open scoped NNReal ENNReal
+
+/-- Expected error envelope when replacing the deterministic reciprocal
+Fourier cutoff by the observed one. The estimate is uniform in the total
+Poisson intensity, including intensity zero. -/
+theorem poisson_weighted_cutoff (s : ℝ≥0) {η K : ℝ} (hη : 0≤η) (hη1 : η≤1) (hK : 0<K) :
+    (∫⁻ n : ℕ, ENNReal.ofReal ((1+Real.exp (η*K/2)+Real.exp ((n:ℝ)*(η*K/((s:ℝ)+K))/2))*
+      |Real.sqrt ((n:ℝ)+K)-Real.sqrt ((s:ℝ)+K)|) ∂poissonMeasure s) ≤
+      ENNReal.ofReal (10*Real.exp (2*η*K)) := by
+  let P := poissonMeasure s
+  let a := η*K/((s:ℝ)+K)
+  let g := fun n : ℕ => Real.exp ((n:ℝ)*a)
+  let w := fun n : ℕ => Real.sqrt ((n:ℝ)+K)-Real.sqrt ((s:ℝ)+K)
+  let E := Real.exp (2*η*K)
+  have E1 : 1 ≤ E := Real.one_le_exp (by positivity)
+  have small : Real.exp (η*K) ≤ E := Real.exp_le_exp.mpr (by nlinarith [mul_nonneg hη hK.le])
+  have ig : Integrable g P := by
+    apply Integrable.of_integral_ne_zero
+    change (∫ n : ℕ, Real.exp ((n:ℝ)*a) ∂poissonMeasure s) ≠ 0
+    simp_rw [Real.exp_nat_mul]
+    rw [integral_power]
+    exact (Real.exp_pos _).ne'
+  have upperG : (∫⁻ n : ℕ, ENNReal.ofReal (g n) ∂P) ≤ ENNReal.ofReal E := by
+    rw [← ofReal_integral_eq_lintegral_ofReal ig (Filter.Eventually.of_forall (fun _ => (Real.exp_pos _).le))]
+    exact ENNReal.ofReal_le_ofReal (poisson_cutoff_envelope s hη hη1 hK)
+  have upperW : (∫⁻ n : ℕ, ENNReal.ofReal ((w n)^2) ∂P) ≤ 1 := by
+    apply (poisson_sqrt_cutoff s hK).trans
+    rw [← ENNReal.ofReal_one]
+    apply ENNReal.ofReal_le_ofReal
+    rw [div_le_iff₀ (by positivity)]
+    linarith
+  have pt (n : ℕ) :
+      (1+Real.exp (η*K/2)+Real.exp ((n:ℝ)*a/2))*|w n| ≤
+      6*E+3*g n+(w n)^2 := by
+    let X := Real.exp (η*K/2)
+    let Y := Real.exp ((n:ℝ)*a/2)
+    have hx : X^2 ≤ E := by
+      dsimp [X]; rw [sq,← Real.exp_add]; convert! small using 2 <;> ring
+    have hy : Y^2=g n := by dsimp [Y,g]; rw [sq,← Real.exp_add]; congr 1; ring
+    change (1+X+Y)*|w n| ≤ _
+    nlinarith [sq_nonneg (1+X+Y-|w n|),sq_nonneg (1-X),sq_nonneg (1-Y),sq_nonneg (X-Y),
+      sq_abs (w n),sq_nonneg (w n), (Real.exp_pos ((n:ℝ)*a)).le]
+  calc
+    _ ≤ ∫⁻ n : ℕ, ENNReal.ofReal (6*E)+ENNReal.ofReal 3*ENNReal.ofReal (g n)+ENNReal.ofReal ((w n)^2) ∂P := by
+      apply lintegral_mono
+      intro n
+      simpa [ENNReal.ofReal_add (show 0≤6*E+3*g n by have := (Real.exp_pos ((n:ℝ)*a)).le; dsimp [g,E]; positivity) (sq_nonneg _),
+        ENNReal.ofReal_add (show 0≤6*E by positivity) (show 0≤3*g n by dsimp [g]; positivity),
+        ENNReal.ofReal_mul (by norm_num : (0:ℝ)≤3)] using ENNReal.ofReal_le_ofReal (pt n)
+    _ ≤ ENNReal.ofReal (6*E)+ENNReal.ofReal 3*ENNReal.ofReal E+1 := by
+      rw [lintegral_add_left (measurable_of_countable _),lintegral_add_left measurable_const,
+        lintegral_const_mul _ (measurable_of_countable _)]
+      simp only [lintegral_const,measure_univ,mul_one]
+      gcongr
+    _ ≤ _ := by
+      rw [← ENNReal.ofReal_one,← ENNReal.ofReal_mul (by norm_num : (0:ℝ)≤3),
+        ← ENNReal.ofReal_add (by positivity) (by positivity),← ENNReal.ofReal_add (by positivity) (by norm_num)]
+      exact ENNReal.ofReal_le_ofReal (by change 6*E+3*E+1≤10*E; linarith)
+
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory ProbabilityTheory
+open scoped NNReal
+
+/-- A deterministic Fourier envelope valid at every frequency and count,
+obtained before taking any Poisson expectation. -/
+theorem count_frequency_envelope (A B : ℕ) (x : ℝ) :
+    |1-((1+Complex.I*(x:ℂ))^A*(1-Complex.I*(x:ℂ))^B).re| ≤
+      1+Real.exp (((A:ℝ)+B)*x^2/2) := by
+  let Z := (1+Complex.I*(x:ℂ))^A*(1-Complex.I*(x:ℂ))^B
+  have hp : Complex.normSq (1+Complex.I*(x:ℂ))=1+x^2 := by simp [Complex.normSq_apply,pow_two]
+  have hm : Complex.normSq (1-Complex.I*(x:ℂ))=1+x^2 := by simp [Complex.normSq_apply,pow_two]
+  have exactSq : ‖Z‖^2=(1+x^2)^(A+B) := by
+    rw [Complex.sq_norm]; simp [Z,hp,hm,pow_add]
+  have base : 1+x^2≤Real.exp (x^2) := by linarith [Real.add_one_le_exp (x^2)]
+  have power := pow_le_pow_left₀ (by positivity : 0≤1+x^2) base (A+B)
+  have eq : (Real.exp (x^2))^(A+B)=(Real.exp (((A:ℝ)+B)*x^2/2))^2 := by
+    rw [← Real.exp_nat_mul,← Real.exp_nat_mul]; push_cast; congr 1; ring
+  rw [← exactSq,eq] at power
+  have hn : ‖Z‖ ≤ Real.exp (((A:ℝ)+B)*x^2/2) := by nlinarith [Real.exp_pos (((A:ℝ)+B)*x^2/2),norm_nonneg Z]
+  calc
+    |1-Z.re| ≤ |(1:ℝ)|+|Z.re| := abs_sub _ _
+    _ ≤ _ := by rw [abs_one]; exact add_le_add le_rfl ((Complex.abs_re_le_norm Z).trans hn)
+
+/-- For fixed frequency, the expectation of the real integrand is the
+cosine integrand in the absolute-value formula. -/
+theorem mean_fourier_integrand (r s : ℝ≥0) (t k : ℝ) :
+    (∫ z : ℕ×ℕ, (1-((1+Complex.I*((t/k:ℝ):ℂ))^z.1*(1-Complex.I*((t/k:ℝ):ℂ))^z.2).re)/t^2
+      ∂(poissonMeasure r).prod (poissonMeasure s)) =
+      (1-Real.cos ((t/k)*((r:ℝ)-s)))/t^2 := by
+  let P := (poissonMeasure r).prod (poissonMeasure s)
+  let Z := fun z : ℕ×ℕ => (1+Complex.I*((t/k:ℝ):ℂ))^z.1*(1-Complex.I*((t/k:ℝ):ℂ))^z.2
+  have hz := fourier_unbiased r s (t/k)
+  have hi : Integrable Z P := Integrable.of_integral_ne_zero (hz.trans_ne (Complex.exp_ne_zero _))
+  change (∫ z, (1-(Z z).re)/t^2 ∂P)=_
+  have hRe : Integrable (fun z => (Z z).re) P := hi.re
+  rw [integral_div,integral_sub (integrable_const (1:ℝ)) hRe,integral_const,probReal_univ,one_smul]
+  have ere : (∫ z, (Z z).re ∂P)=(∫ z, Z z ∂P).re := integral_re hi
+  rw [ere,show (∫ z, Z z ∂P)=_ from hz]
+  congr 2
+  rw [Complex.exp_re]
+  simp [Complex.mul_re,Complex.mul_im]
+end CriticalSliced.PoissonBlock
