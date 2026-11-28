@@ -34,6 +34,8 @@ import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 import Mathlib.LinearAlgebra.Matrix.Trace
 import Mathlib.Data.Fintype.Card
 import Mathlib.Data.Finset.Card
+import Mathlib.Data.Fintype.Sum
+import Mathlib.Data.Fintype.Prod
 
 /-!
 # Intermediate theorems on spiked eigenvector fluctuations
@@ -1342,7 +1344,7 @@ private theorem objective_eq {d : ℕ} (a : Fin d) (θ : ℝ) (U T : CMat d) :
 
 /-- Construct a diagonal optimizer for the project's full complex SDP and
 characterize every optimizer by a single fixed-point equation. -/
-theorem actual_dual_certificate {d k : ℕ} (A : Fin k → Mat d) (P : Fin d → Fin d → ℝ)
+theorem actual_dual_certificate_with_multiplier {d k : ℕ} (A : Fin k → Mat d) (P : Fin d → Fin d → ℝ)
     (hP : ∀ i j, 0≤P i j) (symm : ∀ i j, P i j=P j i) (row : ∀ i, ∑ j, P i j=1)
     (two : ∀ i j, ∃ l, 0<P i l ∧ 0<P l j)
     (preserve : ∀ s, covarianceMap A (diagReal s) = diagReal (mix P s))
@@ -1350,6 +1352,7 @@ theorem actual_dual_certificate {d k : ℕ} (A : Fin k → Mat d) (P : Fin d →
     (a : Fin d) {θ : ℝ} (hθ : 0≤θ) :
     ∃ s z : Fin d → ℝ, s ∈ stdSimplex ℝ (Fin d) ∧ (∀ i, 0<s i) ∧
       (∀ i, 0<z i ∧ 1/(θ+2)≤z i) ∧ (∀ i, s i=(z i)^2*mix P s i) ∧
+      (∃ c : ℝ, ∀ i, c=(if i=a then θ else 0)+(z i)⁻¹+mix P z i) ∧
       dualOptimizer (θ • projector (Pi.single a 1)) A (diagReal s) ∧
       (∀ U : CMat d, dualOptimizer (θ • projector (Pi.single a 1)) A U →
         U=diagReal z*covarianceMap A U*diagReal z) := by
@@ -1391,12 +1394,27 @@ theorem actual_dual_certificate {d k : ℕ} (A : Fin k → Mat d) (P : Fin d →
       have hHerm : (covarianceMap A U).IsHermitian := hu.2.isHermitian.submatrix (f := Sum.inr)
       apply SpikePhase.fixed_of_block_dual_equality U V (covarianceMap A U) hu.2 hHerm z hz
       rw [he]; change θ*u a + _ = c at hx; linarith
-  refine ⟨s,z,hs,hpos,fun i => ⟨hz i,hmin i⟩,hfix,⟨T,hf,?_⟩,?_⟩
+  refine ⟨s,z,hs,hpos,fun i => ⟨hz i,hmin i⟩,hfix,⟨c,hc⟩,⟨T,hf,?_⟩,?_⟩
   · intro U V hfe
     exact vmax ▸ (bound U V hfe).1
   · rintro U ⟨V,hu,H⟩
     apply (bound U V hu).2
     exact le_antisymm (bound U V hu).1 (vmax ▸ H S T hf)
+
+theorem actual_dual_certificate {d k : ℕ} (A : Fin k → Mat d) (P : Fin d → Fin d → ℝ)
+    (hP : ∀ i j, 0≤P i j) (symm : ∀ i j, P i j=P j i) (row : ∀ i, ∑ j, P i j=1)
+    (two : ∀ i j, ∃ l, 0<P i l ∧ 0<P l j)
+    (preserve : ∀ s, covarianceMap A (diagReal s) = diagReal (mix P s))
+    (readDiag : ∀ (U : CMat d) i, ((covarianceMap A U) i i).re = mix P (fun j => (U j j).re) i)
+    (a : Fin d) {θ : ℝ} (hθ : 0≤θ) :
+    ∃ s z : Fin d → ℝ, s ∈ stdSimplex ℝ (Fin d) ∧ (∀ i, 0<s i) ∧
+      (∀ i, 0<z i ∧ 1/(θ+2)≤z i) ∧ (∀ i, s i=(z i)^2*mix P s i) ∧
+      dualOptimizer (θ • projector (Pi.single a 1)) A (diagReal s) ∧
+      (∀ U : CMat d, dualOptimizer (θ • projector (Pi.single a 1)) A U →
+        U=diagReal z*covarianceMap A U*diagReal z) := by
+  obtain ⟨s,z,hs,hp,hz,hfix,_,ho,hu⟩ :=
+    actual_dual_certificate_with_multiplier A P hP symm row two preserve readDiag a hθ
+  exact ⟨s,z,hs,hp,hz,hfix,ho,hu⟩
 
 end PhaseOptimizer
 
@@ -1552,3 +1570,621 @@ theorem distinguished_weights_differ (f : ι ≃ ι) (hf : Function.Involutive f
   exact hθ (by linarith)
 
 end SpikePhase
+
+
+/-! Normalize the Hermitian coefficient family and identify its exact variance
+operator on the diagonal, including diagonal entries of arbitrary test matrices. -/
+namespace SpikePhase.Cov
+open Matrix Finset
+variable {ι : Type*} [Fintype ι] [DecidableEq ι]
+
+abbrev Directions (ι : Type*) := (ι × ι) ⊕ (ι × ι)
+
+def coefficient {R : Type*} [Ring R] (u : Directions ι) : Matrix (ι ⊕ ι) (ι ⊕ ι) R :=
+  u.elim (fun q => realEdge q.1 q.2) (fun q => imagEdge q.1 q.2)
+
+noncomputable def scale (ι : Type*) [Fintype ι] : ℝ :=
+  (Real.sqrt (2 * (Fintype.card (ι ⊕ ι) : ℝ)))⁻¹
+
+noncomputable def gaussianCoefficient (u : Directions ι) : Matrix (ι ⊕ ι) (ι ⊕ ι) ℝ :=
+  scale ι • coefficient u
+
+noncomputable def noiseCov (U : Matrix (ι ⊕ ι) (ι ⊕ ι) ℂ) :=
+  ∑ j : Directions ι, (gaussianCoefficient j).map Complex.ofReal * U *
+    (gaussianCoefficient j).map Complex.ofReal
+
+omit [Fintype ι] in
+private theorem map_coeff (j : Directions ι) :
+    (coefficient (R := ℝ) j).map Complex.ofReal = coefficient (R := ℂ) j := by
+  cases j with
+  | inl p =>
+    ext (i|i) (k|k) <;>
+      simp [coefficient,realEdge,symEdge,Matrix.single_apply,apply_ite Complex.ofReal]
+  | inr p =>
+    ext (i|i) (k|k) <;>
+      simp [coefficient,imagEdge,skewEdge,Matrix.single_apply,apply_ite Complex.ofReal]
+
+private theorem map_scaled (j : Directions ι) :
+    (gaussianCoefficient j).map Complex.ofReal = (scale ι : ℂ) • coefficient j := by
+  rw [← map_coeff]
+  ext i k
+  simp [gaussianCoefficient,Matrix.smul_apply]
+
+theorem normalized_covariance (U : Matrix (ι ⊕ ι) (ι ⊕ ι) ℂ) :
+    noiseCov U = ((scale ι : ℂ)^2) • raw U := by
+  simp only [noiseCov,map_scaled,Matrix.smul_mul,Matrix.mul_smul,smul_smul,← pow_two]
+  rw [← Finset.smul_sum, Fintype.sum_sum_type]
+  simp only [coefficient,Sum.elim_inl,Sum.elim_inr,Fintype.sum_prod_type,raw]
+
+omit [DecidableEq ι] in
+private theorem scale_identity [Nonempty ι] :
+    (scale ι)^2 * 2 = 1 / (Fintype.card (ι ⊕ ι) : ℝ) := by
+  have hp : 0 < (Fintype.card (ι ⊕ ι) : ℝ) := by exact_mod_cast Fintype.card_pos
+  rw [scale,inv_pow,Real.sq_sqrt (by positivity)]
+  field_simp
+
+theorem coefficient_symmetric (u : Directions ι) : (gaussianCoefficient u).IsSymm := by
+  have hs (i j : ι) : (symEdge (R := ℝ) i j).transpose = symEdge i j := by
+    simp [symEdge,add_comm]
+  have hk (i j : ι) : (skewEdge (R := ℝ) i j).transpose = -skewEdge i j := by
+    simp [skewEdge,neg_sub]
+  cases u <;> simp [Matrix.IsSymm,gaussianCoefficient,coefficient,realEdge,imagEdge,
+    fromBlocks_transpose,hs,hk]
+
+theorem normalized_diagonal [Nonempty ι] (s : ι ⊕ ι → ℝ) :
+    noiseCov (diagonal (fun i => (s i : ℂ))) =
+      diagonal (fun i => (PhaseOptimizer.mix (profile (Equiv.sumComm ι ι)) s i : ℂ)) := by
+  rw [normalized_covariance,raw_diagonal,← Matrix.diagonal_smul,profile_mix]
+  congr 1
+  funext i
+  have hc := congrArg Complex.ofReal (scale_identity (ι := ι))
+  simp only [Complex.ofReal_mul,Complex.ofReal_pow,Complex.ofReal_div,Complex.ofReal_one,
+    Complex.ofReal_ofNat,Complex.ofReal_natCast] at hc
+  change (scale ι : ℂ)^2*(2*((∑ j, (s j : ℂ)) + (s i : ℂ) - _)) = _
+  rw [← mul_assoc,hc]
+  simp [transition,Complex.ofReal_sum,div_eq_inv_mul]
+  rfl
+
+theorem normalized_entry [Nonempty ι] (S : Matrix (ι ⊕ ι) (ι ⊕ ι) ℂ) (i : ι ⊕ ι) :
+    ((noiseCov S) i i).re =
+      PhaseOptimizer.mix (profile (Equiv.sumComm ι ι)) (fun j => (S j j).re) i := by
+  rw [normalized_covariance,Matrix.smul_apply,raw_diagonal_entry,profile_mix]
+  change (((scale ι : ℂ)^2)*(2*(S.trace+S i i-_))).re = _
+  rw [← mul_assoc, ← Complex.ofReal_pow, ← Complex.ofReal_ofNat (n := 2),
+      ← Complex.ofReal_mul,scale_identity]
+  rw [Complex.mul_re,Complex.ofReal_re,Complex.ofReal_im,zero_mul,sub_zero,Complex.sub_re,Complex.add_re]
+  simp only [transition,Complex.re_sum,Matrix.trace,Matrix.diag_apply,div_eq_inv_mul,mul_one]
+  rfl
+
+end SpikePhase.Cov
+
+
+/-! Isotropy and an explicit upper bound on the covariance norm of the
+vectorized realified Hermitian noise. -/
+namespace SpikePhase.Cov
+open Matrix Finset
+variable {ι : Type*} [Fintype ι] [DecidableEq ι]
+
+noncomputable def pairing {j : Type*} [Fintype j] (A B : Matrix j j ℝ) :=
+  ∑ i, ∑ k, A i k * B i k
+
+private theorem pairSingle (B : Matrix ι ι ℝ) (i j : ι) :
+    pairing (Matrix.single i j 1) B = B i j := by
+  simp [pairing,Matrix.single_apply,ite_and,ite_mul]
+
+private theorem pairSym (B : Matrix ι ι ℝ) (i j : ι) :
+    pairing (symEdge i j) B = B i j+B j i := by
+  simp only [symEdge,pairing,Matrix.add_apply,add_mul,sum_add_distrib]
+  rw [← pairing,← pairing,pairSingle,pairSingle]
+
+private theorem pairSkew (B : Matrix ι ι ℝ) (i j : ι) :
+    pairing (skewEdge i j) B = B i j-B j i := by
+  simp only [skewEdge,pairing,Matrix.sub_apply,sub_mul,sum_sub_distrib]
+  rw [← pairing,← pairing,pairSingle,pairSingle]
+
+private theorem pairReal (B : Matrix (ι ⊕ ι) (ι ⊕ ι) ℝ) (i j : ι) :
+    pairing (realEdge i j) B =
+      B (.inl i) (.inl j)+B (.inl j) (.inl i)+(B (.inr i) (.inr j)+B (.inr j) (.inr i)) := by
+  simp only [pairing,Fintype.sum_sum_type,realEdge,fromBlocks_apply₁₁,fromBlocks_apply₁₂,
+    fromBlocks_apply₂₁,fromBlocks_apply₂₂,Matrix.zero_apply,zero_mul,sum_const_zero,zero_add,add_zero]
+  exact congrArg₂ (·+·) (pairSym (fun a b => B (.inl a) (.inl b)) i j)
+    (pairSym (fun a b => B (.inr a) (.inr b)) i j)
+
+private theorem pairImag (B : Matrix (ι ⊕ ι) (ι ⊕ ι) ℝ) (i j : ι) :
+    pairing (imagEdge i j) B =
+      -(B (.inl i) (.inr j)-B (.inl j) (.inr i))+(B (.inr i) (.inl j)-B (.inr j) (.inl i)) := by
+  simp only [pairing,Fintype.sum_sum_type,imagEdge,fromBlocks_apply₁₁,fromBlocks_apply₁₂,
+    fromBlocks_apply₂₁,fromBlocks_apply₂₂,Matrix.zero_apply,zero_mul,sum_const_zero,zero_add,add_zero,
+    Matrix.neg_apply,neg_mul,sum_neg_distrib]
+  exact congrArg₂ (·+·) (congrArg Neg.neg (pairSkew (fun a b => B (.inl a) (.inr b)) i j))
+    (pairSkew (fun a b => B (.inr a) (.inl b)) i j)
+
+private theorem fourSq (a b c d : ℝ) : (a+b+(c+d))^2 ≤ 4*(a^2+b^2+(c^2+d^2)) := by
+  nlinarith [sq_nonneg (a-b),sq_nonneg (c-d),sq_nonneg ((a+b)-(c+d))]
+
+theorem frobenius_bound (B : Matrix (ι ⊕ ι) (ι ⊕ ι) ℝ) :
+    (∑ u : Directions ι, (pairing (gaussianCoefficient u) B)^2) ≤
+      8*(scale ι)^2*(∑ i, ∑ j, B i j ^ 2) := by
+  have h j : pairing (gaussianCoefficient j) B = scale ι*pairing (coefficient j) B := by
+    simp only [pairing,gaussianCoefficient,Matrix.smul_apply,smul_eq_mul,mul_assoc,mul_sum]
+  simp only [h,mul_pow,← mul_sum]
+  rw [mul_comm 8, mul_assoc]
+  apply mul_le_mul_of_nonneg_left _ (sq_nonneg _)
+  rw [Fintype.sum_sum_type]
+  simp only [coefficient,Sum.elim_inl,Sum.elim_inr,Fintype.sum_prod_type,pairReal,pairImag]
+  have sR := sum_le_sum (s := (univ : Finset ι)) fun i _ =>
+    sum_le_sum (s := (univ : Finset ι)) fun j _ =>
+      fourSq (B (.inl i) (.inl j)) (B (.inl j) (.inl i)) (B (.inr i) (.inr j)) (B (.inr j) (.inr i))
+  have sI := sum_le_sum (s := (univ : Finset ι)) fun i _ =>
+    sum_le_sum (s := (univ : Finset ι)) fun j _ =>
+      fourSq (-(B (.inl i) (.inr j))) (B (.inl j) (.inr i)) (B (.inr i) (.inl j)) (-(B (.inr j) (.inl i)))
+  simp only [neg_sq] at sI
+  have sT (x y : ι → ι ⊕ ι) :
+      (∑ i, ∑ j, (B (x j) (y i))^2) = ∑ i, ∑ j, (B (x i) (y j))^2 := sum_comm
+  simp only [← mul_sum,sum_add_distrib,sT] at sR sI
+  simp only [Fintype.sum_sum_type,sum_add_distrib]
+  have expand (a b c d : ℝ) : -(a-b)+(c-d) = -a+b+(c+ -d) := by ring
+  simp only [expand]
+  linarith only [sR,sI]
+
+theorem coefficients_isotropic [Nonempty ι] :
+    (∑ u : Directions ι, gaussianCoefficient u * gaussianCoefficient u) = 1 := by
+  have h := normalized_diagonal (ι := ι) (fun _ => 1)
+  have hu : (fun i => PhaseOptimizer.mix (profile (Equiv.sumComm ι ι)) (fun _ => 1) i) = fun _ => 1 := by
+    funext i; simp only [PhaseOptimizer.mix,mul_one,profile_stochastic]
+  change noiseCov (diagonal (fun _ => ((1:ℝ):ℂ))) = diagonal (fun i => (PhaseOptimizer.mix _ _ i : ℂ)) at h
+  simp only [hu,Complex.ofReal_one,diagonal_one,noiseCov,mul_one] at h
+  ext i j
+  apply Complex.ofReal_injective
+  simpa [Matrix.sum_apply,Matrix.mul_apply,Complex.ofReal_sum,Matrix.one_apply,apply_ite Complex.ofReal] using congrFun (congrFun h i) j
+
+end SpikePhase.Cov
+
+
+/-! Strict contraction of the phase component of a fixed optimizer. -/
+namespace SpikePhase
+open Finset Matrix
+
+private theorem pair_gap {d x y z w : ℝ}
+    (ez : z^2*(1+x-y)=d*x) (ew : w^2*(1+y-x)=d*y) :
+    ((d*(x+y))^2-(2*z*w)^2)*(1+x-y)*(1+y-x) =
+      d^2*(x-y)^2*(1-(x+y)^2) := by
+  have hp := congrArg₂ (·*·) ez ew
+  linear_combination -4 * hp
+
+theorem paired_weights {d x y z w : ℝ} (hd : 0 < d) (hx : 0 < x)
+    (hy : 0 < y) (hm : x+y < 1) (hz : 0 < z) (hw : 0 < w)
+    (ez : z^2*(1+x-y)=d*x) (ew : w^2*(1+y-x)=d*y) :
+    2*z^2 < d ∧ 2*w^2 < d ∧ 2*z*w ≤ d*(x+y) ∧ (x ≠ y → 2*z*w < d*(x+y)) := by
+  have diag {x y z : ℝ} (hp : 0 < x) (hs : x+y < 1) (hpos : 0 < z)
+      (he : z^2*(1+x-y)=d*x) : 2*z^2 < d := by
+    by_contra! hn
+    have hle := mul_le_mul_of_nonneg_right hn hp.le
+    nlinarith only [he,hle,mul_pos (sq_pos_of_pos hpos) (sub_pos.mpr hs)]
+  have h₁ : 0 < 1+x-y := by linarith
+  have h₂ : 0 < 1+y-x := by linarith
+  have h₃ : 0 < 1-(x+y)^2 := by
+    nlinarith only [mul_pos (sub_pos.mpr hm) (show 0 < 1+(x+y) by positivity)]
+  have pg := pair_gap ez ew
+  rw [mul_assoc] at pg
+  have lhs : 0 ≤ 2*z*w := by positivity
+  have rhs : 0 ≤ d*(x+y) := by positivity
+  refine ⟨diag hx hm hz ez,diag hy (by linarith) hw ew,?_,?_⟩
+  · apply (sq_le_sq₀ lhs rhs).mp
+    have h : 0 ≤ ((d*(x+y))^2-(2*z*w)^2) * ((1+x-y)*(1+y-x)) := by
+      rw [pg]; positivity
+    exact sub_nonneg.mp ((mul_nonneg_iff_of_pos_right (mul_pos h₁ h₂)).mp h)
+  · intro hxy
+    apply (sq_lt_sq₀ lhs rhs).mp
+    have h : 0 < ((d*(x+y))^2-(2*z*w)^2) * ((1+x-y)*(1+y-x)) := by
+      rw [pg]; exact mul_pos (mul_pos (sq_pos_of_pos hd) (sq_pos_of_ne_zero (sub_ne_zero.mpr hxy))) h₃
+    exact sub_pos.mp ((mul_pos_iff_of_pos_right (mul_pos h₁ h₂)).mp h)
+
+variable {ι : Type*} [Fintype ι] [DecidableEq ι]
+
+theorem strict_phase_contraction [Nontrivial ι] (s z : ι ⊕ ι → ℝ)
+    (hs : ∀ i, 0 < s i) (hsum : ∑ i, s i=1) (hz : ∀ i, 0 < z i)
+    (hfix : ∀ i, s i = (z i)^2 * transition (Equiv.sumComm ι ι) s i)
+    (a : ι) (ha : z (.inl a) ≠ z (.inr a)) :
+    (∀ i, 2*(z i)^2 < (Fintype.card (ι ⊕ ι) : ℝ)) ∧
+    (∑ i, 2*z (.inl i)*z (.inr i)) < (Fintype.card (ι ⊕ ι) : ℝ) := by
+  classical
+  let d : ℝ := Fintype.card (ι ⊕ ι)
+  have hd : 0 < d := by dsimp [d]; exact_mod_cast Fintype.card_pos
+  have eq (i : ι ⊕ ι) : (z i)^2*(1+s i-s i.swap)=d*s i := by
+    have h := hfix i
+    simp only [transition,hsum,Equiv.sumComm_apply] at h
+    change s i = _ * (_ / d) at h
+    rw [← mul_div_assoc, eq_div_iff hd.ne'] at h
+    linarith only [h]
+  have total : ∑ i : ι, (s (.inl i)+s (.inr i)) = 1 := by
+    simpa only [Fintype.sum_sum_type,sum_add_distrib] using hsum
+  have p (i : ι) : 2*(z (.inl i))^2 < d ∧ 2*(z (.inr i))^2 < d ∧
+      2*z (.inl i)*z (.inr i) ≤ d*(s (.inl i)+s (.inr i)) ∧
+      (s (.inl i) ≠ s (.inr i) → 2*z (.inl i)*z (.inr i) < d*(s (.inl i)+s (.inr i))) := by
+    obtain ⟨j,hj⟩ := exists_ne i
+    have hi : s (.inl i)+s (.inr i) < 1 := by
+      rw [← total,← add_sum_erase _ _ (mem_univ i)]
+      have : 0 < ∑ k ∈ univ.erase i, (s (.inl k)+s (.inr k)) :=
+        sum_pos' (fun k _ => (add_pos (hs _) (hs _)).le)
+          ⟨j,mem_erase.mpr ⟨hj,mem_univ _⟩,add_pos (hs _) (hs _)⟩
+      linarith
+    exact paired_weights hd (hs (.inl i)) (hs (.inr i)) hi (hz (.inl i)) (hz (.inr i))
+      (eq (.inl i)) (eq (.inr i))
+  have hdiff : s (.inl a) ≠ s (.inr a) := by
+    intro e
+    have e₁ := eq (.inl a)
+    have e₂ := eq (.inr a)
+    simp only [Sum.swap_inl,Sum.swap_inr,e,add_sub_cancel_right,mul_one] at e₁ e₂
+    exact ha ((sq_eq_sq₀ (hz _).le (hz _).le).mp (e₁.trans e₂.symm))
+  refine ⟨fun i => by cases i with
+      | inl j => exact (p j).1
+      | inr j => exact (p j).2.1, ?_⟩
+  calc
+    _ < ∑ i : ι, d*(s (.inl i)+s (.inr i)) :=
+      sum_lt_sum (fun i _ => (p i).2.2.1) ⟨a,mem_univ _,(p a).2.2.2 hdiff⟩
+    _ = _ := by rw [← mul_sum,total,mul_one]
+
+end SpikePhase
+
+
+/-! Rigidity of the full complex fixed-point equation, including the
+real/imaginary off-diagonal blocks of the optimizer. -/
+namespace SpikePhase
+open Finset Matrix
+variable {ι : Type*} [Fintype ι] [DecidableEq ι]
+
+omit [Fintype ι] [DecidableEq ι] in
+private theorem swap_zero (f : ι → ι → ℂ) (r : ι → ι → ℝ)
+    (hr : ∀ i j, 0 ≤ r i j ∧ r i j < 1)
+    (sym : ∀ i j, r i j=r j i) (h : ∀ i j, f i j=(r i j : ℂ)*f j i) (i j : ι) : f i j=0 := by
+  have h₁ := h i j
+  have h₂ := h j i
+  rw [← sym i j] at h₂
+  have hn : (1-(r i j : ℂ)^2) ≠ 0 := by
+    have posi := mul_pos (sub_pos.mpr (hr i j).2) (show 0 < 1+r i j by linarith [(hr i j).1])
+    exact_mod_cast (show 1-(r i j)^2 ≠ 0 by nlinarith only [posi])
+  have eq : (1-(r i j : ℂ)^2)*f i j=0 := by linear_combination h₁ + (r i j : ℂ)*h₂
+  exact (mul_eq_zero.mp eq).resolve_left hn
+
+noncomputable def edgeWeight {ι : Type*} (d : ℝ) (z : ι → ℝ) (i j : ι) := z i*z j/d
+
+private theorem weight_sym {τ : Type*} (d : ℝ) (z : τ → ℝ) (i j : τ) :
+    edgeWeight d z i j=edgeWeight d z j i := by simp [edgeWeight,mul_comm]
+
+private theorem weight_half {τ : Type*} (d : ℝ) (hd : 0 < d)
+    (z : τ → ℝ) (hz : ∀ i, 0 < z i) (hh : ∀ i, 2*(z i)^2 < d) (i j : τ) :
+    0 ≤ edgeWeight d z i j ∧ edgeWeight d z i j < 1/2 := by
+  unfold edgeWeight
+  exact ⟨(div_pos (mul_pos (hz _) (hz _)) hd).le,(div_lt_iff₀ hd).mpr (by nlinarith only [hh i,hh j,sq_nonneg (z i-z j)])⟩
+
+/-- The LL/RR and LR/RL matrix entries are coupled under transposition.
+Their two-step contractions eliminate all entries. The remaining trace in
+the phase block is eliminated by strict contraction averaged over pairs. -/
+theorem zero_of_block_relations (X Y V T : Matrix ι ι ℂ)
+    (d : ℝ) (hd : 0 < d) (z : ι ⊕ ι → ℝ) (hz : ∀ i, 0 < z i)
+    (hh : ∀ i, 2*(z i)^2 < d)
+    (hs : (∑ i,2*z (.inl i)*z (.inr i)) < d)
+    (ex : ∀ i j, X i j=(edgeWeight d z (.inl i) (.inl j) : ℂ)*(X j i-T j i))
+    (et : ∀ i j, T i j=(edgeWeight d z (.inr i) (.inr j) : ℂ)*(T j i-X j i))
+    (ey : ∀ i j, Y i j=(edgeWeight d z (.inl i) (.inr j) : ℂ)*
+      (Y j i+V j i+(if i=j then Y.trace-V.trace else 0)))
+    (ev : ∀ i j, V i j=(edgeWeight d z (.inr i) (.inl j) : ℂ)*
+      (Y j i+V j i-(if i=j then Y.trace-V.trace else 0))) :
+    X=0 ∧ Y=0 ∧ V=0 ∧ T=0 := by
+  let E := edgeWeight d z
+  let r := fun i j : ι => E (.inl i) (.inl j)+E (.inr i) (.inr j)
+  let q := fun i j : ι => E (.inl i) (.inr j)+E (.inr i) (.inl j)
+  have hW := weight_half d hd z hz hh
+  have hr i j : 0 ≤ r i j ∧ r i j < 1 := by
+    dsimp [r,E]
+    obtain ⟨h₁,h₂⟩ := hW (.inl i) (.inl j)
+    obtain ⟨h₃,h₄⟩ := hW (.inr i) (.inr j)
+    exact ⟨add_nonneg h₁ h₃,by linarith⟩
+  have hq i j : 0 ≤ q i j ∧ q i j < 1 := by
+    dsimp [q,E]
+    obtain ⟨h₁,h₂⟩ := hW (.inl i) (.inr j)
+    obtain ⟨h₃,h₄⟩ := hW (.inr i) (.inl j)
+    exact ⟨add_nonneg h₁ h₃,by linarith⟩
+  have dr i j : X i j-T i j=0 := by
+    apply swap_zero (fun i j => X i j-T i j) r hr (fun i j => by dsimp [r,E]; rw [weight_sym d z (.inl i) (.inl j),weight_sym d z (.inr i) (.inr j)])
+    intro k l
+    dsimp [r,E]; push_cast
+    linear_combination ex k l - et k l
+  have sv i j : Y i j+V i j=0 := by
+    apply swap_zero (fun i j => Y i j+V i j) q hq (fun i j => by
+      dsimp [q,E]; rw [weight_sym d z (.inl i) (.inr j),weight_sym d z (.inr i) (.inl j),add_comm])
+    intro k l
+    dsimp [q,E]; push_cast
+    by_cases e : k=l
+    · subst l
+      have a := ey k k
+      have b := ev k k
+      rw [weight_sym d z (.inr k) (.inl k)] at b
+      rw [weight_sym d z (.inr k) (.inl k)]
+      simp only [ite_true] at a b
+      linear_combination a+b
+    · have a := ey k l
+      have b := ev k l
+      simp only [if_neg e,add_zero,sub_zero] at a b
+      linear_combination a+b
+  have coord (i : ι) :
+      Y i i - V i i = (2 * E (.inl i) (.inr i) : ℝ) * (Y.trace-V.trace) := by
+    have a := ey i i
+    have b := ev i i
+    rw [weight_sym d z (.inr i) (.inl i)] at b
+    simp only [sv,ite_true,zero_add,zero_sub] at a b
+    dsimp [E]; push_cast
+    linear_combination a-b
+  have eH : Y.trace-V.trace =
+      ((∑ i, 2*E (.inl i) (.inr i) : ℝ) : ℂ)*(Y.trace-V.trace) := by
+    rw [Complex.ofReal_sum,Finset.sum_mul]
+    calc
+      _ = ∑ i, (Y i i-V i i) := by simp [Matrix.trace,Matrix.diag_apply,sum_sub_distrib]
+      _ = _ := sum_congr rfl (fun i _ => coord i)
+  have sum_lt : (∑ i, 2*E (.inl i) (.inr i)) < 1 := by
+    dsimp [E,edgeWeight]; simp only [← mul_div_assoc,← mul_assoc,← sum_div]
+    exact (div_lt_one hd).mpr hs
+  have hn : (1 - ((∑ i, 2*E (.inl i) (.inr i) : ℝ) : ℂ)) ≠ 0 := by
+    exact_mod_cast (sub_pos.mpr sum_lt).ne'
+  have e : Y.trace-V.trace=0 := by
+    apply (mul_eq_zero.mp _).resolve_left hn
+    linear_combination eH
+  refine ⟨?_,?_,?_,?_⟩ <;> ext i j
+  · simp only [ex i j,dr,mul_zero,Matrix.zero_apply]
+  · simp only [ey i j,sv,e,ite_self,zero_add,mul_zero,Matrix.zero_apply]
+  · simp only [ev i j,sv,e,ite_self,sub_zero,mul_zero,Matrix.zero_apply]
+  · rw [et i j,← neg_sub (X j i) (T j i),dr]; simp
+
+end SpikePhase
+
+
+/-! Trace-normalized complex fixed matrices for the realified ensemble are
+unique once the marked dual weights on a phase pair differ. -/
+namespace SpikePhase.Cov
+open Finset Matrix
+variable {ι : Type*} [Fintype ι] [DecidableEq ι]
+
+omit [DecidableEq ι] in
+private theorem weight_prefactor [Nonempty ι] (z : ι ⊕ ι → ℝ) (i j : ι ⊕ ι) :
+    (z i : ℂ)*(scale ι : ℂ)^2*(2:ℂ)*(z j : ℂ)=
+      (edgeWeight (Fintype.card (ι ⊕ ι) : ℝ) z i j : ℂ) := by
+  have hd : 0 < (Fintype.card (ι ⊕ ι) : ℝ) := by exact_mod_cast Fintype.card_pos
+  have eq : (scale ι)^2*2=1/(Fintype.card (ι ⊕ ι) : ℝ) := by
+    rw [scale,inv_pow,Real.sq_sqrt (by positivity)]; field_simp
+  norm_cast
+  unfold edgeWeight
+  rw [mul_assoc (z i) _ 2,eq]
+  ring
+
+set_option maxHeartbeats 800000 in
+private theorem fixed_zero [Nonempty ι] (z : ι ⊕ ι → ℝ)
+    (hz : ∀ i, 0 < z i) (hh : ∀ i, 2*(z i)^2 < (Fintype.card (ι ⊕ ι):ℝ))
+    (hs : (∑ i,2*z (.inl i)*z (.inr i)) < (Fintype.card (ι ⊕ ι):ℝ))
+    (X Y V T : Matrix ι ι ℂ) (tr0 : X.trace+T.trace=0)
+    (fix : fromBlocks X Y V T = PhaseOptimizer.diagReal z * noiseCov (fromBlocks X Y V T) * PhaseOptimizer.diagReal z) :
+    fromBlocks X Y V T=0 := by
+  let d : ℝ := Fintype.card (ι ⊕ ι)
+  have hd : 0 < d := by dsimp [d]; exact_mod_cast Fintype.card_pos
+  rw [normalized_covariance,raw_blocks] at fix
+  have ent (i j : ι ⊕ ι) := congrFun (congrFun fix i) j
+  simp only [PhaseOptimizer.diagReal,mul_diagonal,diagonal_mul,Matrix.smul_apply,smul_eq_mul] at ent
+  have almost (L : Matrix ι ι ℂ) (i j : ι) :
+      (plus L) i j=2*(L j i+(if i=j then L.trace else 0)) ∧
+      (minus L) i j=2*(L j i-(if i=j then L.trace else 0)) := by
+    simp [plus,minus,Matrix.smul_apply,Matrix.diagonal_apply]
+  obtain ⟨hX,hY,hV,hT⟩ := zero_of_block_relations X Y V T d hd z hz hh hs
+    (fun i j => by
+      have e := ent (.inl i) (.inl j)
+      simp only [fromBlocks_apply₁₁,Matrix.sub_apply,(almost _ _ _).1,(almost _ _ _).2] at e
+      rw [← weight_prefactor]
+      by_cases h : i=j <;> (first | simp only [if_pos h] at e | simp only [if_neg h] at e) <;>
+        first | linear_combination e | linear_combination e + (z (.inl i) : ℂ)*(scale ι : ℂ)^2*2*(z (.inl j) : ℂ)*tr0)
+    (fun i j => by
+      have e := ent (.inr i) (.inr j)
+      simp only [fromBlocks_apply₂₂,Matrix.sub_apply,(almost _ _ _).1,(almost _ _ _).2] at e
+      rw [← weight_prefactor]
+      by_cases h : i=j <;> (first | simp only [if_pos h] at e | simp only [if_neg h] at e) <;>
+        first | linear_combination e | linear_combination e + (z (.inr i) : ℂ)*(scale ι : ℂ)^2*2*(z (.inr j) : ℂ)*tr0)
+    (fun i j => by
+      have e := ent (.inl i) (.inr j)
+      simp only [fromBlocks_apply₁₂,Matrix.add_apply,(almost _ _ _).1,(almost _ _ _).2] at e
+      rw [← weight_prefactor]
+      by_cases h : i=j <;> (first | simp only [if_pos h] at e ⊢ | simp only [if_neg h] at e ⊢) <;> linear_combination e)
+    (fun i j => by
+      have e := ent (.inr i) (.inl j)
+      simp only [fromBlocks_apply₂₁,Matrix.add_apply,(almost _ _ _).1,(almost _ _ _).2] at e
+      rw [← weight_prefactor]
+      by_cases h : i=j <;> (first | simp only [if_pos h] at e ⊢ | simp only [if_neg h] at e ⊢) <;> linear_combination e)
+  subst X; subst Y; subst V; subst T
+  ext (i|i) (j|j) <;> rfl
+
+/-- Every complex fixed matrix is determined by its trace, including matrices
+that couple the real and imaginary coordinates. -/
+theorem normalized_fixed_trace_unique [Nontrivial ι] (s z : ι ⊕ ι → ℝ)
+    (hs : ∀ i, 0 < s i) (hsum : ∑ i, s i=1) (hz : ∀ i, 0 < z i)
+    (hfix : ∀ i, s i=(z i)^2*transition (Equiv.sumComm ι ι) s i)
+    (a : ι) (ha : z (.inl a) ≠ z (.inr a)) (U V : Matrix (ι ⊕ ι) (ι ⊕ ι) ℂ)
+    (hu : U=PhaseOptimizer.diagReal z*noiseCov U*PhaseOptimizer.diagReal z)
+    (hv : V=PhaseOptimizer.diagReal z*noiseCov V*PhaseOptimizer.diagReal z)
+    (ht : U.trace=V.trace) : U=V := by
+  obtain ⟨h₁,h₂⟩ := strict_phase_contraction s z hs hsum hz hfix a ha
+  let W := U-V
+  have fw : W=PhaseOptimizer.diagReal z*noiseCov W*PhaseOptimizer.diagReal z := by
+    have e : noiseCov (U-V)=noiseCov U-noiseCov V := by
+      simp only [noiseCov,mul_sub,sub_mul,sum_sub_distrib]
+    change U-V = _*noiseCov (U-V)*_
+    rw [e,mul_sub,sub_mul]
+    exact congrArg₂ (·-·) hu hv
+  have htW : W.trace=0 := by simp [W,Matrix.trace_sub,ht]
+  rw [← fromBlocks_toBlocks W] at fw htW
+  have tr : W.toBlocks₁₁.trace + W.toBlocks₂₂.trace=0 := by
+    simpa [Matrix.trace,Matrix.diag_apply,Fintype.sum_sum_type] using htW
+  apply sub_eq_zero.mp
+  change W=0
+  rw [← fromBlocks_toBlocks W]
+  exact fixed_zero z hz h₁ h₂ _ _ _ _ tr fw
+
+end SpikePhase.Cov
+
+
+/-! The even-dimensional coefficient family in the index conventions and
+complex semidefinite program of the submitted problem statement. -/
+namespace SpikePhase.Cov
+open Matrix Finset PhaseOptimizer OMA.S_arxiv_2606_14687
+variable {ι : Type*} [Fintype ι] [DecidableEq ι] {d k : ℕ}
+
+noncomputable def projectFamily (e : ι ⊕ ι ≃ Fin d) (r : Fin k ≃ Directions ι)
+    (j : Fin k) : Mat d := (gaussianCoefficient (r j)).submatrix e.symm e.symm
+
+omit [Fintype ι] in
+private theorem transport_diagonal (e : ι ⊕ ι ≃ Fin d) (s : Fin d → ℝ) :
+    (diagReal s).submatrix e e = diagReal (s ∘ e) := by
+  simp [diagReal,submatrix_diagonal_equiv,Function.comp_def]
+
+omit [Fintype ι] [DecidableEq ι] in
+private theorem pull_inj {R : Type*} (e : ι ⊕ ι ≃ Fin d) :
+    Function.Injective (fun U : Matrix (Fin d) (Fin d) R => U.submatrix e e) := by
+  intro U V h; ext i j
+  simpa using congrFun (congrFun h (e.symm i)) (e.symm j)
+
+theorem project_covariance (e : ι ⊕ ι ≃ Fin d) (r : Fin k ≃ Directions ι) (U : CMat d) :
+    (covarianceMap (projectFamily e r) U).submatrix e e = noiseCov (U.submatrix e e) := by
+  let A := projectFamily e r
+  have coeff (j : Fin k) : (complexMatrix (A j)).submatrix e e =
+      (gaussianCoefficient (r j)).map Complex.ofReal := by
+    ext i l; simp [A,projectFamily,complexMatrix]
+  have sum_pull (t : Fin k → CMat d) :
+      (∑ j, t j).submatrix e e = ∑ j, (t j).submatrix e e := by
+    ext i l; simp [Matrix.sum_apply]
+  rw [covarianceMap,sum_pull,noiseCov]
+  have term j : (complexMatrix (A j)*U*complexMatrix (A j)).submatrix e e =
+      (gaussianCoefficient (r j)).map Complex.ofReal * U.submatrix e e *
+        (gaussianCoefficient (r j)).map Complex.ofReal := by
+    rw [← submatrix_mul_equiv _ _ e e e,← submatrix_mul_equiv _ _ e e e,coeff]
+  exact (sum_congr rfl (fun j _ => term j)).trans
+    (r.sum_comp (fun u => (gaussianCoefficient u).map Complex.ofReal * U.submatrix e e *
+       (gaussianCoefficient u).map Complex.ofReal))
+
+/-- For any positive spike the upstream dual program has one optimizer on this
+even-dimensional noise. Every coordinate carries a quantitative amount of mass. -/
+theorem project_unique_optimizer [Nontrivial ι] (e : ι ⊕ ι ≃ Fin d)
+    (r : Fin k ≃ Directions ι) (a : ι) {θ : ℝ} (hθ : 0 < θ) :
+    ∃ s : Fin d → ℝ, s ∈ stdSimplex ℝ (Fin d) ∧
+      (∀ j, (1/(θ+2))^4/2 ≤ (d:ℝ)*s j) ∧
+      dualOptimizer (θ • projector (Pi.single (e (.inl a)) 1)) (projectFamily e r) (diagReal s) ∧
+      ∀ U, dualOptimizer (θ • projector (Pi.single (e (.inl a)) 1)) (projectFamily e r) U →
+        U=diagReal s := by
+  classical
+  let f := Equiv.sumComm ι ι
+  let P := fun i j : Fin d => profile f (e.symm i) (e.symm j)
+  have invf : Function.Involutive f := by intro i; cases i <;> rfl
+  have cd := Fintype.one_lt_card (α := ι)
+  have size : 4 ≤ Fintype.card (ι ⊕ ι) := by rw [Fintype.card_sum]; omega
+  have sym i j : P i j=P j i := profile_symmetric f invf _ _
+  have rwMix (s : Fin d → ℝ) (i : ι ⊕ ι) :
+      mix P s (e i) = mix (profile f) (s ∘ e) i := by
+    unfold mix
+    simpa only [P,e.symm_apply_apply,Function.comp_apply] using
+      (e.sum_comp (fun j => profile f i (e.symm j)*s j)).symm
+  have row i : ∑ j, P i j=1 := by
+    exact (e.symm.sum_comp (profile f (e.symm i))).trans (profile_stochastic f (e.symm i))
+  have two i j : ∃ l, 0 < P i l ∧ 0 < P l j := by
+    obtain ⟨l,hl,hl'⟩ := profile_paths f invf (by omega) (e.symm i) (e.symm j)
+    exact ⟨e l,by simpa only [P,e.symm_apply_apply] using hl,
+      by simpa only [P,e.symm_apply_apply] using hl'⟩
+  have preserve s : covarianceMap (projectFamily e r) (diagReal s) = diagReal (mix P s) := by
+    apply pull_inj e
+    dsimp only
+    rw [project_covariance,transport_diagonal,transport_diagonal]
+    change noiseCov (diagonal _) = diagonal _
+    rw [normalized_diagonal]
+    congr 1; funext i
+    exact congrArg Complex.ofReal (rwMix s i).symm
+  have readD (U : CMat d) i : ((covarianceMap (projectFamily e r) U) i i).re =
+      mix P (fun j => (U j j).re) i := by
+    obtain ⟨j,rfl⟩ := e.surjective i
+    rw [rwMix]
+    have entr := congrFun (congrFun (project_covariance e r U) j) j
+    exact (congrArg Complex.re entr).trans (normalized_entry _ j)
+  obtain ⟨s,z,hs,hp,hz,hfix,⟨c,hc⟩,opt,fix⟩ := actual_dual_certificate_with_multiplier
+    (projectFamily e r) P (fun i j => profile_nonneg _ _ _) sym row two preserve readD (e (.inl a)) hθ.le
+  have sum_s : ∑ i, (s ∘ e) i=1 := (e.sum_comp s).trans hs.2
+  have sf i : (s ∘ e) i=((z ∘ e) i)^2 * transition f (s ∘ e) i := by
+    simpa only [Function.comp_apply,rwMix,profile_mix] using hfix (e i)
+  have different : (z ∘ e) (.inl a) ≠ (z ∘ e) (.inr a) := by
+    apply distinguished_weights_differ f invf (.inl a) (by simp [f]) θ c hθ.ne'
+    intro i
+    simpa only [rwMix,e.injective.eq_iff,Function.comp_apply] using hc (e i)
+  refine ⟨s,hs,?_,opt,?_⟩
+  · intro j
+    obtain ⟨i,rfl⟩ := e.surjective j
+    have v := variance_lower f invf size (s ∘ e) (z ∘ e) (fun j => (hp _).le) sum_s
+      (1/(θ+2)) (by positivity) (fun j => (hz _).2) sf i
+    have ce : Fintype.card (ι ⊕ ι)=d := (Fintype.card_congr e).trans (Fintype.card_fin d)
+    simpa only [ce,Function.comp_apply] using v
+  · intro U hU
+    apply pull_inj e
+    dsimp only
+    have translated V (hV : V=diagReal z*covarianceMap (projectFamily e r) V*diagReal z) :
+        V.submatrix e e=diagReal (z ∘ e)*noiseCov (V.submatrix e e)*diagReal (z ∘ e) := by
+      have hv := congrArg (fun M : CMat d => M.submatrix e e) hV
+      simpa only [← submatrix_mul_equiv _ _ e e e,project_covariance,transport_diagonal] using hv
+    apply normalized_fixed_trace_unique (s ∘ e) (z ∘ e) (fun j => hp _) sum_s
+      (fun j => (hz _).1) sf a different _ _ (translated _ (fix U hU)) (translated _ (fix _ opt))
+    have ht (V : CMat d) : (V.submatrix e e).trace=V.trace :=
+      e.sum_comp (fun j => V j j)
+    rw [ht,ht,hU.choose_spec.1.1,opt.choose_spec.1.1]
+
+end SpikePhase.Cov
+
+
+/-! Symmetry, isotropy, and the Frobenius covariance inequality in the exact
+indexing and normalization of the upstream Gaussian input hypotheses. -/
+namespace SpikePhase.Cov
+open Matrix Finset OMA.S_arxiv_2606_14687
+variable {ι : Type*} [Fintype ι] [DecidableEq ι] {d k : ℕ}
+
+theorem project_symmetric (e : ι ⊕ ι ≃ Fin d) (r : Fin k ≃ Directions ι) (j : Fin k) :
+    (projectFamily e r j).IsSymm := (coefficient_symmetric (r j)).submatrix e.symm
+
+theorem project_isotropic [Nonempty ι] (e : ι ⊕ ι ≃ Fin d) (r : Fin k ≃ Directions ι) :
+    (∑ j, projectFamily e r j * projectFamily e r j) = 1 := by
+  have h := coefficients_isotropic (ι := ι)
+  have eq j : projectFamily e r j * projectFamily e r j =
+      (gaussianCoefficient (r j)*gaussianCoefficient (r j)).submatrix e.symm e.symm := by
+    exact submatrix_mul_equiv _ _ _ e.symm _
+  simp only [eq]
+  ext i l
+  have t := congrFun (congrFun h (e.symm i)) (e.symm l)
+  simp only [Matrix.sum_apply] at t ⊢
+  simp only [submatrix_apply]
+  rw [r.sum_comp (fun u => (gaussianCoefficient u*gaussianCoefficient u) (e.symm i) (e.symm l))]
+  simpa only [Matrix.one_apply,e.symm.injective.eq_iff] using t
+
+omit [DecidableEq ι] in
+private theorem pull_sum {α : Type*} [AddCommMonoid α] (e : ι ⊕ ι ≃ Fin d)
+    (F : Fin d → Fin d → α) :
+    (∑ i, ∑ j, F (e i) (e j)) = ∑ i, ∑ j, F i j := by
+  simp only [e.sum_comp]
+  exact e.sum_comp (fun i => ∑ j, F i j)
+
+theorem project_covariance_bound [Nonempty ι] (e : ι ⊕ ι ≃ Fin d) (r : Fin k ≃ Directions ι) :
+    boundsCovariance (projectFamily e r) (2 / Real.sqrt d) := by
+  have c : Fintype.card (ι ⊕ ι)=d := (Fintype.card_congr e).trans (Fintype.card_fin d)
+  have hp : 0 < (d:ℝ) := by rw [← c]; exact_mod_cast Fintype.card_pos
+  have norm : (2/Real.sqrt (d:ℝ))^2=8*(scale ι)^2 := by
+    rw [scale,c,div_pow,Real.sq_sqrt hp.le,inv_pow,Real.sq_sqrt (by positivity)]
+    field_simp; ring
+  refine ⟨by positivity,fun B => ?_⟩
+  have h := frobenius_bound (B.submatrix e e)
+  have pair (j : Fin k) : (∑ i, ∑ l, projectFamily e r j i l * B i l) =
+      pairing (gaussianCoefficient (r j)) (B.submatrix e e) := by
+    rw [← pull_sum e (fun i l => projectFamily e r j i l*B i l)]
+    simp [projectFamily,pairing,submatrix_apply]
+  rw [norm]
+  simp only [pair]
+  rw [r.sum_comp (fun u => (pairing (gaussianCoefficient u) (B.submatrix e e))^2)]
+  simpa only [submatrix_apply,pull_sum e (fun i j => B i j^2)] using h
+
+end SpikePhase.Cov
