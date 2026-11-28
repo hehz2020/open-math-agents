@@ -4274,3 +4274,392 @@ theorem poisson_fixed_cutoff_bias (r s : ℝ≥0) {k T : ℝ} (hk : 0<k) (hT : 0
   exact truncated_positive_part_bias ((r:ℝ)/k) ((s:ℝ)/k) hT
 
 end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory ProbabilityTheory
+open scoped NNReal ENNReal
+
+/-- In the large inner-intensity regime the gate is exponentially rare even
+after weighting by the outer count plus the smoothing parameter. -/
+theorem rare_gate_weight (r s : ℝ≥0) {K : ℝ} (hK : 0≤K)
+    (sep : 16*((s:ℝ)+K) ≤ r) :
+    (∫⁻ z : ℕ×ℕ, ENNReal.ofReal (if (z.1:ℝ)<3*((z.2:ℝ)+K) then (z.2:ℝ)+K else 0)
+      ∂(poissonMeasure r).prod (poissonMeasure s)) ≤ ENNReal.ofReal (4*Real.exp (-(r:ℝ)/16)) := by
+  let p := Real.exp (-(1:ℝ)/4)
+  let q := Real.exp 1
+  have p0 : 0<p := Real.exp_pos _
+  have q0 : 0<q := Real.exp_pos _
+  have psmall : p≤4/5 := by
+    dsimp [p]
+    rw [show -(1:ℝ)/4=-(1/4:ℝ) by ring,Real.exp_neg,inv_le_comm₀ (Real.exp_pos _) (by norm_num)]
+    linarith [Real.add_one_le_exp ((1:ℝ)/4)]
+  have qsmall : q≤3 := Real.exp_one_lt_three.le
+  let P := (poissonMeasure r).prod (poissonMeasure s)
+  let g := fun z : ℕ×ℕ => p^z.1*q^z.2
+  have ig : Integrable g P :=
+    (Integrable.of_integral_ne_zero ((integral_power r p).trans_ne (Real.exp_pos _).ne')).mul_prod
+    (Integrable.of_integral_ne_zero ((integral_power s q).trans_ne (Real.exp_pos _).ne'))
+  have tilt : (∫ z, g z ∂P)=Real.exp ((r:ℝ)*(p-1)+(s:ℝ)*(q-1)) := by
+    dsimp [P,g]; rw [integral_prod_mul,integral_power,integral_power,Real.exp_add]
+  have pt (z : ℕ×ℕ) :
+      (if (z.1:ℝ)<3*((z.2:ℝ)+K) then (z.2:ℝ)+K else 0) ≤ (4*Real.exp K)*g z := by
+    split_ifs with gate
+    · have ex := Real.exp_le_exp.mpr (show ((z.2:ℝ)+K)/4 ≤ K+(z.1:ℝ)*(-1/4)+(z.2:ℝ)*1 by linarith)
+      have lower := Real.add_one_le_exp (((z.2:ℝ)+K)/4)
+      dsimp [g,p,q]
+      rw [← Real.exp_nat_mul,← Real.exp_nat_mul,← Real.exp_add, mul_assoc,← Real.exp_add]
+      rw [add_assoc] at ex
+      linarith only [lower,ex]
+    · dsimp [g]; positivity
+  calc
+    _ ≤ ∫⁻ z, ENNReal.ofReal ((4*Real.exp K)*g z) ∂P := lintegral_mono (fun z => ENNReal.ofReal_le_ofReal (pt z))
+    _ = ENNReal.ofReal (4*Real.exp (K+((r:ℝ)*(p-1)+(s:ℝ)*(q-1)))) := by
+      rw [← ofReal_integral_eq_lintegral_ofReal (ig.const_mul _) (Filter.Eventually.of_forall (fun z => by dsimp [g]; positivity)),
+        integral_const_mul,tilt]
+      simp only [Real.exp_add,mul_assoc]
+    _ ≤ _ := by
+      apply ENNReal.ofReal_le_ofReal
+      apply mul_le_mul_of_nonneg_left _ (by norm_num)
+      apply Real.exp_le_exp.mpr
+      nlinarith [mul_le_mul_of_nonneg_left psmall r.property,mul_le_mul_of_nonneg_left qsmall s.property,r.property,s.property]
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory ProbabilityTheory
+
+private theorem product_binomial_bounds (cs : List ℂ) (hc : ∀ c ∈ cs, ‖c‖ ≤ 1) (x : ℝ) :
+    let P := (cs.map (fun c => 1+c*(x:ℂ))).prod
+    ‖P-1‖ ≤ (1+|x|)^cs.length-1 ∧
+    ‖P-(1+cs.sum*(x:ℂ))‖ ≤ (1+|x|)^cs.length-1-cs.length*|x| := by
+  induction cs with
+  | nil => simp
+  | cons c cs ih =>
+    have c1 := hc c (by simp)
+    obtain ⟨h1,h2⟩ := ih (fun a ha => hc a (by simp [ha]))
+    let P := (cs.map (fun a => 1+a*(x:ℂ))).prod
+    change ‖P-1‖ ≤ _ at h1
+    change ‖P-(1+cs.sum*(x:ℂ))‖ ≤ _ at h2
+    have z : ‖c*(x:ℂ)‖ ≤ |x| := by rw [norm_mul,Complex.norm_real,Real.norm_eq_abs]; simpa using mul_le_mul_of_nonneg_right c1 (abs_nonneg x)
+    have p : ‖P‖ ≤ (1+|x|)^cs.length := by
+      have h := norm_add_le (P-1) 1
+      rw [sub_add_cancel,norm_one] at h; linarith
+    simp only [List.map_cons,List.prod_cons,List.sum_cons,List.length_cons,Nat.cast_succ,pow_succ]
+    constructor
+    · change ‖(1+c*x)*P-1‖ ≤ _
+      rw [show (1+c*x)*P-1=P-1+(c*x)*P by ring]
+      have e := norm_add_le (P-1) ((c*x)*P)
+      rw [norm_mul] at e
+      nlinarith only [e,h1,mul_le_mul z p (norm_nonneg _) (abs_nonneg x)]
+    · change ‖(1+c*x)*P-(1+(c+cs.sum)*x)‖ ≤ _
+      rw [show (1+c*x)*P-(1+(c+cs.sum)*x)=(P-(1+cs.sum*x))+(c*x)*(P-1) by ring]
+      have e := norm_add_le (P-(1+cs.sum*x)) ((c*x)*(P-1))
+      rw [norm_mul] at e
+      nlinarith only [e,h2,mul_le_mul z h1 (norm_nonneg _) (abs_nonneg x)]
+
+/-- Up to the inverse total count, the Fourier numerator has a quadratic
+bound with polynomial dependence on the counts. -/
+theorem low_frequency_numerator (A B : ℕ) (x : ℝ)
+    (hx : ((A:ℝ)+B)*|x| ≤ 1) :
+    |1-((1+Complex.I*(x:ℂ))^A*(1-Complex.I*(x:ℂ))^B).re| ≤ (((A:ℝ)+B)*x)^2 := by
+  let cs := List.replicate A Complex.I ++ List.replicate B (-Complex.I)
+  have hc : ∀ c ∈ cs, ‖c‖ ≤ 1 := by
+    intro c h
+    rcases List.mem_append.mp h with h | h
+    · have := List.eq_of_mem_replicate h; subst c; simp
+    · have := List.eq_of_mem_replicate h; subst c; simp
+  let Z := (1+Complex.I*(x:ℂ))^A*(1-Complex.I*(x:ℂ))^B
+  have e : ‖Z-(1+((A:ℂ)-(B:ℂ))*Complex.I*x)‖ ≤ (1+|x|)^(A+B)-1-((A:ℝ)+B)*|x| := by
+    simpa [cs,Z,List.sum_replicate,nsmul_eq_mul,sub_mul,sub_eq_add_neg,add_mul] using (product_binomial_bounds cs hc x).2
+  have r := (Complex.abs_re_le_norm _).trans e
+  rw [show (Z-(1+((A:ℂ)-(B:ℂ))*Complex.I*x)).re=Z.re-1 by simp [Complex.mul_re],abs_sub_comm] at r
+  have t : 0≤((A:ℝ)+B)*|x| := by positivity
+  have a := Real.abs_exp_sub_one_sub_id_le (by rwa [abs_of_nonneg t])
+  have b := pow_le_pow_left₀ (by positivity : 0≤1+|x|) (by linarith [Real.add_one_le_exp |x|] : 1+|x|≤Real.exp |x|) (A+B)
+  rw [← Real.exp_nat_mul,Nat.cast_add] at b
+  change |1-Z.re| ≤ _
+  rw [mul_pow] at ⊢
+  have q := (le_abs_self _).trans a
+  rw [mul_pow,sq_abs] at q
+  linarith
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory ProbabilityTheory Set
+open scoped NNReal ENNReal
+
+private theorem two_region_integral (f : ℝ → ℝ) {L T C : ℝ} (hL : 0<L) (hT : 0<T) (hC : 0≤C)
+    (ig : ∀ a b, IntervalIntegrable (fun t => f t/t^2) volume a b)
+    (small : ∀ t, 0≤t → t≤L⁻¹ → |f t|≤L^2*t^2)
+    (large : ∀ t, 0≤t → t≤T → |f t|≤C) :
+    |∫ t in (0:ℝ)..T, f t/t^2| ≤ (1+C)*L := by
+  have first (u : ℝ) (hu : 0≤u) (hl : u≤L⁻¹) :
+      |∫ t in (0:ℝ)..u, f t/t^2| ≤ L := by
+    have m := intervalIntegral.norm_integral_le_of_norm_le_const (a:=0) (b:=u) (C:=L^2)
+      (f:=fun t => f t/t^2) (by
+        intro t ht
+        rw [uIoc_of_le hu] at ht
+        rw [Real.norm_eq_abs,abs_div,abs_of_nonneg (sq_nonneg t),div_le_iff₀ (sq_pos_of_pos ht.1)]
+        exact small t ht.1.le (ht.2.trans hl))
+    rw [Real.norm_eq_abs,sub_zero,abs_of_nonneg hu] at m
+    calc
+      _ ≤ L^2*u := m
+      _ ≤ L^2*L⁻¹ := mul_le_mul_of_nonneg_left hl (sq_nonneg L)
+      _ = L := by field_simp
+  by_cases ht : T≤L⁻¹
+  · nlinarith [first T hT.le ht,mul_nonneg hC hL.le]
+  have ord := le_of_lt (lt_of_not_ge ht)
+  have h := change_fourier_cutoff (inv_pos.mpr hL) hT hC f (by
+    intro t h
+    rw [uIcc_of_le ord] at h
+    exact large t ((inv_pos.mpr hL).le.trans h.1) h.2)
+  have hinv := (inv_anti₀ (inv_pos.mpr hL) ord)
+  rw [inv_inv] at h hinv
+  rw [abs_of_nonneg (sub_nonneg.mpr hinv)] at h
+  rw [← intervalIntegral.integral_add_adjacent_intervals (ig 0 L⁻¹) (ig L⁻¹ T)]
+  apply (abs_add_le _ _).trans
+  nlinarith [first L⁻¹ (inv_pos.mpr hL).le le_rfl,mul_nonneg hC (inv_pos.mpr hT).le]
+
+/-- A samplewise linear bound on the magnitude of the observed Fourier integral,
+including samples with zero total count. -/
+theorem empirical_fourier_magnitude (A B : ℕ) {k K η : ℝ} (hk : 0<k) (hK : 0<K) (hη : 0<η) :
+    let n := (A:ℝ)+B
+    let T := k*Real.sqrt (η*K/(n+K))
+    |∫ t in (0:ℝ)..T, (1-((1+Complex.I*((t/k:ℝ):ℂ))^A*(1-Complex.I*((t/k:ℝ):ℂ))^B).re)/t^2|
+      ≤ (2+Real.exp (η*K/2))*((n+K)/k) := by
+  intro n T
+  let L := (n+K)/k
+  have n0 : 0≤n := by dsimp [n]; positivity
+  have d0 : 0<n+K := by linarith
+  have l0 : 0<L := div_pos d0 hk
+  have t0 : 0<T := by dsimp [T]; positivity
+  rw [show 2+Real.exp (η*K/2)=1+(1+Real.exp (η*K/2)) by ring]
+  apply two_region_integral _ l0 t0 (by positivity) (positivePart_integrand_integrable A B hk.ne')
+  · intro t ht hcap
+    have prod : L*t ≤ 1 := by simpa [mul_comm, l0.ne'] using mul_le_mul_of_nonneg_left hcap l0.le
+    have compare : n*(t/k) ≤ L*t := by
+      calc
+        _ = n*t/k := by ring
+        _ ≤ (n+K)*t/k := div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right (by linarith) ht) hk.le
+        _ = _ := by dsimp [L]; ring
+    have sm := low_frequency_numerator A B (t/k) (by rw [abs_of_nonneg (div_nonneg ht hk.le)]; exact compare.trans prod)
+    apply sm.trans
+    rw [← mul_pow]
+    exact pow_le_pow_left₀ (mul_nonneg n0 (div_nonneg ht hk.le)) compare _
+  · intro t ht hcap
+    have bound : t/k≤Real.sqrt (η*K/(n+K)) := (div_le_iff₀ hk).mpr (by simpa [T,mul_comm] using hcap)
+    have sqr := (pow_le_pow_left₀ (div_nonneg ht hk.le) bound 2).trans_eq (Real.sq_sqrt (by positivity))
+    have nbound : n*(η*K/(n+K))≤η*K := by
+      rw [← mul_div_assoc,div_le_iff₀ d0]; nlinarith [mul_nonneg (mul_nonneg hη.le hK.le) hK.le]
+    apply (count_frequency_envelope A B (t/k)).trans
+    apply add_le_add le_rfl
+    apply Real.exp_le_exp.mpr
+    exact div_le_div_of_nonneg_right ((mul_le_mul_of_nonneg_left sqr n0).trans nbound) (by norm_num)
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory ProbabilityTheory
+open scoped NNReal ENNReal
+
+/-- The actual gated estimator is controlled by the outer count. This
+bound also enforces the zero-outer-count rule for tail integration. -/
+theorem positivePart_outer_envelope (A B : ℕ) {k K η : ℝ}
+    (hk : 0<k) (hK : 0<K) (hη : 0<η) :
+    let C := 4*(1+(2+Real.exp (η*K/2))/Real.pi)/k
+    |positivePartEstimate k K η A B| ≤
+      C*(if B≠0 ∧ (A:ℝ)<3*((B:ℝ)+K) then (B:ℝ)+K else 0) := by
+  intro C
+  by_cases active : B≠0 ∧ (A:ℝ)<3*((B:ℝ)+K)
+  · rw [if_pos active]
+    let n := (A:ℝ)+B
+    let J := ∫ t in (0:ℝ)..k*Real.sqrt (η*K/(n+K)),
+      (1-((1+Complex.I*((t/k:ℝ):ℂ))^A*(1-Complex.I*((t/k:ℝ):ℂ))^B).re)/t^2
+    have hJ : |J| ≤ (2+Real.exp (η*K/2))*((n+K)/k) := empirical_fourier_magnitude A B hk hK hη
+    let w := max 0 (min 1 (3-(A:ℝ)/((B:ℝ)+K)))
+    have w0 : 0≤w := le_max_left _ _
+    have w1 : w≤1 := max_le (by norm_num) (min_le_left _ _)
+    have he : positivePartEstimate k K η A B = w*(((B:ℝ)-A)/(2*k)+J/Real.pi) := by
+      simp only [positivePartEstimate,if_neg active.1]; rfl
+    rw [he,abs_mul,abs_of_nonneg w0]
+    apply (mul_le_of_le_one_left (abs_nonneg _) w1).trans
+    apply (abs_add_le _ _).trans
+    rw [abs_div,abs_of_pos (mul_pos (by norm_num) hk),abs_div,abs_of_pos Real.pi_pos]
+    have inner : |(B:ℝ)-A|≤n := by dsimp [n]; apply abs_le.mpr; constructor <;> linarith [Nat.cast_nonneg (α:=ℝ) A,Nat.cast_nonneg (α:=ℝ) B]
+    have upper : n+K ≤ 4*((B:ℝ)+K) := by dsimp [n]; linarith [active.2]
+    have c : 0≤(2+Real.exp (η*K/2))/Real.pi := by positivity
+    have h := mul_le_mul_of_nonneg_left upper c
+    dsimp [C]; field_simp at hJ ⊢
+    nlinarith [mul_le_mul_of_nonneg_right inner Real.pi_pos.le, mul_le_mul_of_nonneg_right upper Real.pi_pos.le,
+      mul_le_mul_of_nonneg_right upper (show 0 ≤ 2+Real.exp (η*K/2) by positivity),
+      mul_nonneg hK.le Real.pi_pos.le,Nat.cast_nonneg (α:=ℝ) A,Nat.cast_nonneg (α:=ℝ) B]
+  · rw [if_neg active,positivePartEstimate_zero hK (by
+          by_cases z : B=0
+          · exact Or.inl z
+          · exact Or.inr (le_of_not_gt (fun lt => active ⟨z,lt⟩))),abs_zero,mul_zero]
+
+/-- When the inner intensity is at least sixteen times the outer intensity
+plus K, the target positive part vanishes and the expected absolute error
+of the implemented estimator decays exponentially. -/
+theorem positivePart_rare_error (r s : ℝ≥0) {k K η : ℝ} (hk : 0<k) (hK : 0<K) (hη : 0<η)
+    (sep : 16*((s:ℝ)+K) ≤ r) :
+    (∫⁻ z : ℕ×ℕ, ENNReal.ofReal |positivePartEstimate k K η z.1 z.2-max (((s:ℝ)-(r:ℝ))/k) 0|
+      ∂(poissonMeasure r).prod (poissonMeasure s)) ≤
+      ENNReal.ofReal ((4*(1+(2+Real.exp (η*K/2))/Real.pi)/k)*(4*Real.exp (-(r:ℝ)/16))) := by
+  let C := 4*(1+(2+Real.exp (η*K/2))/Real.pi)/k
+  let F := fun z : ℕ×ℕ => if (z.1:ℝ)<3*((z.2:ℝ)+K) then (z.2:ℝ)+K else 0
+  let P := (poissonMeasure r).prod (poissonMeasure s)
+  have c0 : 0≤C := by dsimp [C]; positivity
+  rw [max_eq_right (div_nonpos_of_nonpos_of_nonneg (by linarith [s.property]) hk.le)]
+  simp only [sub_zero]
+  calc
+    _ ≤ ∫⁻ z : ℕ×ℕ, ENNReal.ofReal C*ENNReal.ofReal (F z) ∂P := by
+      apply lintegral_mono
+      intro z
+      dsimp only
+      rw [← ENNReal.ofReal_mul c0]
+      apply ENNReal.ofReal_le_ofReal
+      apply (positivePart_outer_envelope z.1 z.2 hk hK hη).trans
+      apply mul_le_mul_of_nonneg_left _ c0
+      dsimp [F]; split_ifs <;> first | rfl | positivity | tauto
+    _ ≤ _ := by
+      rw [lintegral_const_mul _ (measurable_of_countable _),ENNReal.ofReal_mul c0]
+      exact mul_le_mul_of_nonneg_left (rare_gate_weight r s hK.le sep) zero_le
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory ProbabilityTheory
+open scoped NNReal ENNReal
+
+private theorem count_mean (s : ℝ≥0) :
+    (∫⁻ n : ℕ, ENNReal.ofReal (n:ℝ) ∂poissonMeasure s)=ENNReal.ofReal s := by
+  let w := fun n : ℕ => Real.exp (-(s:ℝ))*(s:ℝ)^n/n.factorial
+  have w0 n : 0≤w n := by dsimp [w]; positivity
+  have base : HasSum w 1 := hasSum_one_poissonMeasure s
+  have recur (n : ℕ) : (n+1:ℝ)*w (n+1)=s*w n := by
+    dsimp [w]; rw [Nat.factorial_succ,pow_succ]; push_cast; field_simp
+  have first : HasSum (fun n : ℕ => (n:ℝ)*w n) (s:ℝ) := by
+    rw [← hasSum_nat_add_iff' 1]
+    simp only [Finset.sum_range_one,Nat.cast_zero,zero_mul,sub_zero,Nat.cast_add,Nat.cast_one,recur]
+    simpa using base.mul_left (s:ℝ)
+  rw [lintegral_countable' _]
+  simp only [poissonMeasure_singleton,← ENNReal.ofReal_mul (Nat.cast_nonneg _)]
+  exact (ENNReal.ofReal_tsum_of_nonneg (fun n => mul_nonneg (Nat.cast_nonneg n) (w0 n)) first.summable).symm.trans
+    (congrArg ENNReal.ofReal first.tsum_eq)
+
+/-- In the far tail the expected magnitude vanishes linearly with the
+outer intensity. The bound includes zero outer intensity. -/
+theorem positivePart_tail_mean (r s : ℝ≥0) {k K η : ℝ} (hk : 0<k) (hK : 0<K) (hη : 0<η) :
+    (∫⁻ z : ℕ×ℕ, ENNReal.ofReal |positivePartEstimate k K η z.1 z.2|
+      ∂(poissonMeasure r).prod (poissonMeasure s)) ≤
+      ENNReal.ofReal ((4*(1+(2+Real.exp (η*K/2))/Real.pi)/k)*(1+K)*s) := by
+  let D := (4*(1+(2+Real.exp (η*K/2))/Real.pi)/k)
+  let P := (poissonMeasure r).prod (poissonMeasure s)
+  have d0 : 0≤D := by dsimp [D]; positivity
+  have moment : (∫⁻ z : ℕ×ℕ, ENNReal.ofReal (z.2:ℝ) ∂P)=ENNReal.ofReal s := by
+    exact (measurePreserving_snd (μ:=poissonMeasure r) (ν:=poissonMeasure s)).lintegral_comp
+      (measurable_of_countable (fun n : ℕ => ENNReal.ofReal (n:ℝ))) |>.trans (count_mean s)
+  calc
+    _ ≤ ∫⁻ z : ℕ×ℕ, ENNReal.ofReal (D*(1+K))*ENNReal.ofReal (z.2:ℝ) ∂P := by
+      apply lintegral_mono; intro z
+      dsimp only
+      rw [← ENNReal.ofReal_mul (show 0≤D*(1+K) by positivity)]
+      apply ENNReal.ofReal_le_ofReal
+      apply (positivePart_outer_envelope z.1 z.2 hk hK hη).trans
+      rw [mul_assoc]
+      apply mul_le_mul_of_nonneg_left _ d0
+      split_ifs with h
+      · have hn : 1≤(z.2:ℝ) := by exact_mod_cast (Nat.one_le_iff_ne_zero.mpr h.1)
+        nlinarith [mul_le_mul_of_nonneg_left hn hK.le]
+      · positivity
+    _ = _ := by rw [lintegral_const_mul _ (measurable_of_countable _),moment,← ENNReal.ofReal_mul (show 0≤D*(1+K) by positivity)]
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory Set
+
+/-- Absolute uniform bound on all positive partial sine integrals, used
+for the add-one difference at a fixed cutoff. -/
+theorem partial_sine_integral (R : ℝ) (hR : 0≤R) :
+    |∫ x in (0:ℝ)..R, Real.sinc x| ≤ 4 := by
+  have first (a : ℝ) (ha : 0≤a) (h : a≤1) : |∫ x in (0:ℝ)..a, Real.sinc x| ≤ 1 := by
+    have e := intervalIntegral.norm_integral_le_of_norm_le_const (a:=0) (b:=a) (C:=1)
+      (f:=Real.sinc) (fun x _ => by simpa [Real.norm_eq_abs] using Real.abs_sinc_le_one x)
+    simpa [Real.norm_eq_abs,abs_of_nonneg ha] using e.trans (by simpa [abs_of_nonneg ha] using h)
+  by_cases h : R≤1
+  · linarith [first R hR h]
+  have h1 := (lt_of_not_ge h).le
+  have pos : 0<R := by linarith
+  have nz (x : ℝ) (hx : x ∈ uIcc 1 R) : x ≠ 0 := by rw [uIcc_of_le h1] at hx; linarith [hx.1]
+  have der (x : ℝ) (hx : x ∈ uIcc 1 R) : HasDerivAt (fun t : ℝ => t⁻¹) (-(1/x^2)) x := by
+    convert! (hasDerivAt_id x).inv (nz x hx) using 1 <;> simp [div_eq_mul_inv]
+  have integ : IntervalIntegrable (fun x : ℝ => -(1/x^2)) volume 1 R := by
+    apply ContinuousOn.intervalIntegrable
+    exact (continuousOn_const.div (continuousOn_id.pow 2) (fun x hx => pow_ne_zero _ (nz x hx))).neg
+  have parts := intervalIntegral.integral_mul_deriv_eq_deriv_mul (a:=1) (b:=R) der
+    (fun x _ => (Real.hasDerivAt_cos x).neg) integ (Real.continuous_sin.neg.neg.intervalIntegrable 1 R)
+  have eq : (∫ x in (1:ℝ)..R, Real.sinc x) =
+      R⁻¹*(-Real.cos R)-1⁻¹*(-Real.cos 1)-(∫ x in (1:ℝ)..R, Real.cos x/x^2) := by
+    convert! parts using 1
+    · apply intervalIntegral.integral_congr
+      intro x hx; simp [Real.sinc_of_ne_zero (nz x hx),div_eq_mul_inv,mul_comm]
+    · congr 1; apply intervalIntegral.integral_congr
+      intro x _; dsimp; ring
+  have tail := change_fourier_cutoff (a:=1) (b:=R) (by norm_num) pos (C:=1) (by norm_num)
+    Real.cos (fun x _ => Real.abs_cos_le_one x)
+  have invR : R⁻¹ ≤ 1 := by simpa using inv_anti₀ (by norm_num : (0:ℝ)<1) h1
+  rw [inv_one,one_mul,abs_of_nonneg (sub_nonneg.mpr invR)] at tail
+  have right : |R⁻¹*(-Real.cos R)| ≤ R⁻¹ := by
+    rw [abs_mul,abs_of_pos (inv_pos.mpr pos),abs_neg]
+    simpa using mul_le_mul_of_nonneg_left (Real.abs_cos_le_one R) (inv_pos.mpr pos).le
+  rw [← intervalIntegral.integral_add_adjacent_intervals (Real.continuous_sinc.intervalIntegrable 0 1)
+    (Real.continuous_sinc.intervalIntegrable 1 R),eq,inv_one,one_mul]
+  apply (abs_add_le _ _).trans
+  have e := abs_sub (R⁻¹*(-Real.cos R)) (-Real.cos 1)
+  rw [abs_neg] at e
+  linarith [first 1 (by norm_num) le_rfl, abs_sub (R⁻¹*(-Real.cos R)- -Real.cos 1)
+    (∫ x in (1:ℝ)..R, Real.cos x/x^2),Real.abs_cos_le_one 1]
+end CriticalSliced.PoissonBlock
+
+namespace CriticalSliced.PoissonBlock
+
+/-- Finite geometric representation of the angular amplitude. This also
+defines its continuous extension at zero angle (cosine equal to one). -/
+noncomputable def secantAmplitude (S : ℕ) (x : ℝ) : ℝ :=
+  (∑ j ∈ Finset.range S, x⁻¹^(j+1))/(1+x)
+
+theorem secantAmplitude_identity (S : ℕ) {x : ℝ} (hx : 0<x) :
+    (1-x^2)*secantAmplitude S x=x⁻¹^S-1 := by
+  have z : 1+x≠0 := by linarith
+  have geom (n : ℕ) : (1-x)*(∑ j ∈ Finset.range n, x⁻¹^(j+1))=x⁻¹^n-1 := by
+    induction n with
+    | zero => simp
+    | succ n ih =>
+      rw [Finset.sum_range_succ,mul_add,ih,pow_succ]
+      field_simp
+      <;> ring
+  unfold secantAmplitude
+  rw [show 1-x^2=(1-x)*(1+x) by ring]
+  rw [← geom S]
+  field_simp
+
+theorem secantAmplitude_antitone (S : ℕ) {x y : ℝ} (hx : 0<x) (hxy : x≤y) :
+    secantAmplitude S y ≤ secantAmplitude S x := by
+  unfold secantAmplitude
+  apply div_le_div₀
+  · positivity
+  · apply Finset.sum_le_sum
+    intro i _
+    exact pow_le_pow_left₀ (inv_nonneg.mpr (hx.le.trans hxy)) (inv_anti₀ hx hxy) _
+  · linarith
+  · linarith
+
+theorem secantAmplitude_bound (S : ℕ) {x : ℝ} (hx : 0<x) (hx1 : x≤1) :
+    secantAmplitude S x ≤ S*x⁻¹^S := by
+  unfold secantAmplitude
+  have one : 1≤x⁻¹ := (one_le_inv₀ hx).mpr hx1
+  have pt (j : ℕ) (hj : j ∈ Finset.range S) : x⁻¹^(j+1) ≤ x⁻¹^S :=
+    pow_le_pow_right₀ one (Finset.mem_range.mp hj)
+  have bound := Finset.sum_le_sum pt
+  simp only [Finset.sum_const,Finset.card_range,nsmul_eq_mul] at bound
+  apply (div_le_iff₀ (by linarith : 0<1+x)).mpr
+  nlinarith [mul_nonneg (show 0≤(S:ℝ)*x⁻¹^S by positivity) hx.le]
+end CriticalSliced.PoissonBlock
