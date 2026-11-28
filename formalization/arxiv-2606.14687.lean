@@ -2560,3 +2560,204 @@ theorem gaussian_phase_vanishes (n k : ℕ) [Nonempty (Fin n)] (r : Fin k ≃ Di
   · simp only [Matrix.mul_sum,Matrix.sum_mul,Matrix.mul_smul,Matrix.smul_mul,coefficient_commutes]
   · simp [phase,fromBlocks_transpose,fromBlocks_multiply,fromBlocks_one]
 end SpikePhase.Cov
+
+namespace SpikePhase
+open Matrix
+variable {ι : Type*} [Fintype ι] [DecidableEq ι]
+
+scoped instance matMeasurable : MeasurableSpace (Matrix ι ι ℝ) := borel _
+scoped instance matBorel : BorelSpace (Matrix ι ι ℝ) := ⟨rfl⟩
+
+/-- Positive normalization of the unspiked resolvent at the post-spike eigenvalue. -/
+noncomputable def orientedResolvent (D : Matrix ι ι ℝ) (v : ι → ℝ) : ι → ℝ :=
+  let y := D⁻¹.mulVec v
+  (Real.sqrt (y ⬝ᵥ y))⁻¹ • y
+
+theorem measurable_orientedResolvent (v : ι → ℝ) :
+    Measurable (fun D : Matrix ι ι ℝ => orientedResolvent D v) := by
+  have invM : Measurable (fun D : Matrix ι ι ℝ => D⁻¹) := by
+    simp only [Matrix.inv_def,Ring.inverse_eq_inv]
+    exact continuous_id.matrix_det.measurable.inv.smul continuous_id.matrix_adjugate.measurable
+  have y : Measurable (fun D : Matrix ι ι ℝ => D⁻¹.mulVec v) := by
+    exact (continuous_id.matrix_mulVec continuous_const).measurable.comp invM
+  unfold orientedResolvent dotProduct
+  fun_prop (disch := assumption)
+
+theorem resolvent_above_spectrum (W : Matrix ι ι ℝ) {a b : ℝ} (gap : a < b)
+    (bound : ∀ x, x ⬝ᵥ W.mulVec x ≤ a * (x ⬝ᵥ x)) :
+    IsUnit (b • (1 : Matrix ι ι ℝ) - W).det := by
+  apply isUnit_iff_ne_zero.mpr
+  intro h
+  obtain ⟨v,hv,eq⟩ := Matrix.exists_mulVec_eq_zero_iff.mpr h
+  rw [sub_mulVec,Matrix.smul_mulVec,one_mulVec,sub_eq_zero] at eq
+  have q := bound v
+  rw [← eq,dotProduct_smul,smul_eq_mul] at q
+  have pos : 0 < v ⬝ᵥ v := by
+    have h := dotProduct_star_self_pos_iff.mpr hv
+    simpa using h
+  linarith [mul_lt_mul_of_pos_right gap pos]
+
+theorem orientedResolvent_eq_unit (D : Matrix ι ι ℝ) (v u : ι → ℝ) (c : ℝ)
+    (det : IsUnit D.det) (hc : 0 < c) (unit : u ⬝ᵥ u=1)
+    (equation : D.mulVec u=c • v) : orientedResolvent D v=u := by
+  have h := congrArg (fun y => D⁻¹.mulVec y) equation
+  rw [mulVec_mulVec,D.nonsing_inv_mul det,one_mulVec,mulVec_smul] at h
+  have y : D⁻¹.mulVec v=c⁻¹ • u := by rw [h,inv_smul_smul₀ hc.ne']
+  unfold orientedResolvent
+  rw [y]
+  dsimp only
+  rw [smul_dotProduct,dotProduct_smul,unit]
+  simp only [smul_eq_mul,mul_one,← sq,Real.sqrt_sq (inv_nonneg.mpr hc.le),inv_inv,
+    smul_inv_smul₀ hc.ne']
+end SpikePhase
+namespace SpikePhase
+open Matrix
+variable {ι : Type*} [Fintype ι] [DecidableEq ι]
+
+noncomputable def rayleighTop (W : Matrix ι ι ℝ) : ℝ :=
+  sSup ((fun z : EuclideanSpace ℝ ι => z.ofLp ⬝ᵥ W.mulVec z.ofLp) ''
+    Metric.sphere (0 : EuclideanSpace ℝ ι) 1)
+
+private theorem continuous_rayleigh_form :
+    Continuous (fun q : Matrix ι ι ℝ × EuclideanSpace ℝ ι =>
+      q.2.ofLp ⬝ᵥ q.1.mulVec q.2.ofLp) := by
+  unfold Matrix.mulVec dotProduct
+  fun_prop
+
+theorem continuous_rayleighTop : Continuous (rayleighTop (ι := ι)) :=
+  (isCompact_sphere _ _).continuous_sSup continuous_rayleigh_form
+
+theorem rayleighTop_eq (W : Matrix ι ι ℝ) (u : ι → ℝ) (b : ℝ)
+    (unit : u ⬝ᵥ u = 1) (eig : W.mulVec u = b • u)
+    (bound : ∀ y, y ⬝ᵥ W.mulVec y ≤ b*(y ⬝ᵥ y)) : rayleighTop W=b := by
+  let z : EuclideanSpace ℝ ι := WithLp.toLp 2 u
+  have sq (t : EuclideanSpace ℝ ι) : ‖t‖^2=t.ofLp ⬝ᵥ t.ofLp := by
+    rw [EuclideanSpace.real_norm_sq_eq]
+    simp [dotProduct,pow_two]
+  have hz : z ∈ Metric.sphere (0 : EuclideanSpace ℝ ι) 1 := by
+    rw [Metric.mem_sphere,dist_zero_right]
+    have s := (sq z).trans unit
+    nlinarith [norm_nonneg z]
+  have eval : z.ofLp ⬝ᵥ W.mulVec z.ofLp=b := by
+    change u ⬝ᵥ W.mulVec u = b
+    rw [eig,dotProduct_smul,unit,smul_eq_mul,mul_one]
+  have all : ∀ t ∈ Metric.sphere (0 : EuclideanSpace ℝ ι) 1,
+      t.ofLp ⬝ᵥ W.mulVec t.ofLp ≤ b := by
+    intro t ht
+    rw [Metric.mem_sphere,dist_zero_right] at ht
+    simpa [← sq,ht] using bound t.ofLp
+  apply le_antisymm
+  · exact csSup_le ⟨_,z,hz,rfl⟩ (by rintro _ ⟨t,ht,rfl⟩; exact all t ht)
+  · apply le_csSup
+    · exact ⟨b,by rintro _ ⟨t,ht,rfl⟩; exact all t ht⟩
+    · exact ⟨z,hz,eval⟩
+end SpikePhase
+namespace SpikePhase
+open Matrix
+variable {ι : Type*} [Fintype ι] [DecidableEq ι]
+
+/-- A Borel choice defined for every noise matrix, including exceptional inputs. -/
+noncomputable def selectSpike (θ : ℝ) (v : ι → ℝ) (W : Matrix ι ι ℝ) : ι → ℝ :=
+  orientedResolvent (rayleighTop (θ • vecMulVec v v + W) • (1 : Matrix ι ι ℝ) - W) v
+
+theorem measurable_selectSpike (θ : ℝ) (v : ι → ℝ) : Measurable (selectSpike θ v) := by
+  apply (measurable_orientedResolvent v).comp
+  exact (((continuous_rayleighTop.comp (continuous_const.add continuous_id)).smul continuous_const).sub continuous_id).measurable
+
+/-- Once the strict eigenvalue gap holds this Borel choice agrees with
+every positively oriented unit leading eigenvector. -/
+theorem selectSpike_eq (W : Matrix ι ι ℝ) (u v : ι → ℝ) (θ a b : ℝ)
+    (pos : 0 < θ) (overlap : 0 < v ⬝ᵥ u) (unit : u ⬝ᵥ u=1) (gap : a < b)
+    (ew : (θ • vecMulVec v v + W).mulVec u=b • u)
+    (bw : ∀ y, y ⬝ᵥ W.mulVec y ≤ a*(y ⬝ᵥ y))
+    (bs : ∀ y, y ⬝ᵥ (θ • vecMulVec v v + W).mulVec y ≤ b*(y ⬝ᵥ y)) :
+    selectSpike θ v W=u := by
+  unfold selectSpike
+  rw [rayleighTop_eq _ u b unit ew bs]
+  apply orientedResolvent_eq_unit _ _ _ (θ*(v ⬝ᵥ u)) (resolvent_above_spectrum _ gap bw)
+    (mul_pos pos overlap) unit
+  have act : (vecMulVec v v).mulVec u=(v ⬝ᵥ u) • v := by
+    ext i
+    simp [vecMulVec,mulVec,dotProduct,Finset.mul_sum,mul_comm,mul_left_comm]
+  rw [add_mulVec,Matrix.smul_mulVec,act,smul_smul] at ew
+  rw [sub_mulVec,Matrix.smul_mulVec,one_mulVec,← ew,add_sub_cancel_right]
+end SpikePhase
+namespace SpikePhase
+open Matrix
+variable {ι : Type*} [Fintype ι] [DecidableEq ι] [Nonempty ι]
+
+theorem exists_top_unit (W : Matrix ι ι ℝ) (sym : W.IsSymm) :
+    ∃ (a : ℝ) (z : ι → ℝ), z ⬝ᵥ z=1 ∧ W.mulVec z=a • z ∧
+      ∀ y, y ⬝ᵥ W.mulVec y ≤ a*(y ⬝ᵥ y) := by
+  have h : W.IsHermitian := isHermitian_iff_isSymm.mpr sym
+  obtain ⟨i,_,hi⟩ := Finset.exists_max_image Finset.univ h.eigenvalues Finset.univ_nonempty
+  let a := h.eigenvalues i
+  let z := h.eigenvectorBasis i
+  refine ⟨a,z.ofLp,?_,h.mulVec_eigenvectorBasis i,?_⟩
+  · have hz : ‖z‖=1 := h.eigenvectorBasis.orthonormal.1 i
+    have q := EuclideanSpace.real_norm_sq_eq z
+    simpa [dotProduct,pow_two,hz] using q.symm
+  · have diag : (a • (1 : Matrix ι ι ℝ) - diagonal h.eigenvalues).PosSemidef := by
+      have e : a • (1 : Matrix ι ι ℝ) - diagonal h.eigenvalues = diagonal (fun j => a-h.eigenvalues j) := by
+        ext j k; by_cases hj : j=k <;> simp [hj,Matrix.one_apply,diagonal_apply]
+      rw [e,posSemidef_diagonal_iff]
+      exact fun j => sub_nonneg.mpr (hi j (Finset.mem_univ j))
+    let U := Unitary.conjStarAlgAut ℝ _ h.eigenvectorUnitary
+    have e : U (diagonal h.eigenvalues)=W := by simpa [U] using h.spectral_theorem.symm
+    have e' : U (a • (1 : Matrix ι ι ℝ) - diagonal h.eigenvalues) = a • 1-W := by
+      rw [map_sub,map_smul,map_one,e]
+    have ps : (a • (1 : Matrix ι ι ℝ)-W).PosSemidef := by
+      rw [← e']
+      exact diag.mul_mul_conjTranspose_same _
+    intro y
+    have q := ps.dotProduct_mulVec_nonneg y
+    simpa [Matrix.sub_mulVec,Matrix.smul_mulVec,dotProduct_sub,dotProduct_smul] using q
+end SpikePhase
+namespace SpikePhase
+open Matrix
+variable {ι : Type*} [Fintype ι] [DecidableEq ι]
+
+private theorem exists_oriented_top [Nonempty ι] (M : Matrix ι ι ℝ) (sym : M.IsSymm)
+    (v : ι → ℝ) (hit : ∀ b u, u ⬝ᵥ u=1 → M.mulVec u=b • u →
+      (∀ y, y ⬝ᵥ M.mulVec y ≤ b*(y ⬝ᵥ y)) → v ⬝ᵥ u ≠ 0) :
+    ∃ b u, u ⬝ᵥ u=1 ∧ M.mulVec u=b • u ∧
+      (∀ y, y ⬝ᵥ M.mulVec y ≤ b*(y ⬝ᵥ y)) ∧ 0 < v ⬝ᵥ u := by
+  obtain ⟨b,u,unit,eig,bound⟩ := exists_top_unit M sym
+  rcases lt_or_gt_of_ne (hit b u unit eig bound) with neg|pos
+  · refine ⟨b,-u,by simpa using unit,by rw [mulVec_neg,eig,smul_neg],bound,by simpa using neg⟩
+  · exact ⟨b,u,unit,eig,bound,pos⟩
+
+namespace Cov
+open MeasureTheory ProbabilityTheory
+/-- The canonical Borel selector is a positively oriented leading eigenvector
+with zero phase coordinate almost surely in the realified Hermitian ensemble. -/
+theorem gaussian_oriented_top (n k : ℕ) [Nonempty (Fin n)] (r : Fin k ≃ Directions (Fin n))
+    (θ : ℝ) (pos : 0 < θ) :
+    let e : Fin n → ℝ := fun i => if i.val=0 then 1 else 0
+    let v : Fin n ⊕ Fin n → ℝ := Sum.elim e 0
+    let W := fun x : Fin k → ℝ => ∑ j, x j • gaussianCoefficient (r j)
+    let u := fun x => selectSpike θ v (W x)
+    Measurable u ∧ ∀ᵐ x ∂Measure.pi (fun _ : Fin k => gaussianReal 0 1),
+      u x ⬝ᵥ u x=1 ∧ 0 < v ⬝ᵥ u x ∧ u x ⬝ᵥ phase.mulVec v=0 ∧
+      ∃ b, (θ • vecMulVec v v + W x).mulVec (u x)=b • u x ∧
+        ∀ y, y ⬝ᵥ (θ • vecMulVec v v + W x).mulVec y ≤ b*(y ⬝ᵥ y) := by
+  intro e v W u
+  constructor
+  · apply (measurable_selectSpike θ v).comp
+    exact (show Continuous W by dsimp [W]; fun_prop).measurable
+  · filter_upwards [gaussian_phase_vanishes n k r] with x h
+    have sym : (W x).IsSymm := by
+      unfold Matrix.IsSymm W
+      simp only [transpose_sum,transpose_smul,(coefficient_symmetric _).eq]
+    have ss : (θ • vecMulVec v v + W x).IsSymm := by
+      unfold Matrix.IsSymm
+      rw [transpose_add,transpose_smul,transpose_vecMulVec,sym.eq]
+    obtain ⟨a,z,hz,ez,bw⟩ := exists_top_unit (W x) sym
+    obtain ⟨b,y,hy,ey,bs,ov⟩ := exists_oriented_top _ ss v (fun b y hy ey bs =>
+      (h a b θ z y pos ez hz hy ey bw bs).2.1)
+    have facts := h a b θ z y pos ez hz hy ey bw bs
+    have eq : u x=y := selectSpike_eq (W x) y v θ a b pos ov hy facts.1 ey bw bs
+    rw [eq]
+    exact ⟨hy,ov,facts.2.2,b,ey,bs⟩
+end Cov
+end SpikePhase
