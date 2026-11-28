@@ -3481,3 +3481,54 @@ theorem poisson_sqrt_cutoff (s : ℝ≥0) {K : ℝ} (hK : 0 < K) :
   cutoff_mean_square (poissonMeasure s) (fun n => (n:ℝ)) (fun n => Nat.cast_nonneg n)
     s.property hK (poisson_centered_second s)
 end CriticalSliced.PoissonBlock
+
+
+namespace TranAtomicAxis
+open MeasureTheory OMA.S_arxiv_2610_12740 CriticalSliced.Blocks
+open scoped ENNReal
+/-- After choosing the radial scale, the sphere factor cancels exactly.
+Only the scalar sample-size requirement for the rarest block remains. -/
+theorem dimension_free_block_lower {d : ℕ} (N M l : ℕ) (hN : 0<N) (hl : 16≤l)
+    (p b : ℝ) (hp : 1≤p) (hb : 0<b) (v : Direction d)
+    (size : ∀ i : Fin (4^l), (8*l:ℝ)≤128*N*shellMass p i.val) :
+    let L := (4:ℝ)^l
+    let A := b / ((2:ℝ)^p * Real.sqrt L) * Real.sqrt ((8*l:ℝ)/(2*N))/16
+    ENNReal.ofReal (3*A*L/(100*(8*l):ℝ)) ≤ minimaxRisk d N M p b := by
+  intro L A
+  let F := ∫⁻ θ, (ENNReal.ofReal |project θ (v:Point d)|)^p ∂directionLaw d
+  have p0 : 0<p := by linarith
+  have bounds := angular_factor_bounds v p0
+  have finite : F≠⊤ := ne_top_of_le_ne_top ENNReal.one_ne_top bounds.2
+  have pos : 0<F.toReal := ENNReal.toReal_pos bounds.1.ne' finite
+  have lp : 0<L := by dsimp [L]; positivity
+  let c := b/(F.toReal*Real.sqrt L)
+  have cp : 0<c := by dsimp [c]; positivity
+  let B := c^(1/p)/2
+  have Bp : 0<B := by dsimp [B]; positivity
+  have scale : (2*B)^p=c := by
+    rw [show 2*B=c^(1/p) by dsimp [B]; ring,← Real.rpow_mul cp.le]
+    simp [p0.ne']
+  have twice : (2*B)^(2*p)=c^2 := by
+    rw [mul_comm (2:ℝ) p,Real.rpow_mul (by positivity),Real.rpow_two,scale]
+  have norm : F.toReal*B^p=b/((2:ℝ)^p*Real.sqrt L) := by
+    rw [Real.mul_rpow (by norm_num) Bp.le] at scale
+    have two : 0<(2:ℝ)^p := by positivity
+    have den := Real.sqrt_pos.mpr lp
+    dsimp [c] at scale
+    field_simp at scale ⊢
+    nlinarith [scale]
+  have enL : (4^l:ℝ≥0∞)=ENNReal.ofReal L := by simp [L,ENNReal.ofReal_pow]
+  have mom : ((4^l:ℝ≥0∞)*ENNReal.ofReal ((2*B)^(2*p)))^(1/2:ℝ)*F ≤ ENNReal.ofReal b := by
+    rw [twice,enL,← ENNReal.ofReal_mul lp.le,ENNReal.ofReal_rpow_of_nonneg (by positivity) (by norm_num),
+      ← ENNReal.ofReal_toReal finite,← ENNReal.ofReal_mul (by positivity)]
+    apply ENNReal.ofReal_le_ofReal
+    rw [← Real.sqrt_eq_rpow,Real.sqrt_mul lp.le,Real.sqrt_sq cp.le]
+    dsimp [c]
+    have den := Real.sqrt_pos.mpr lp
+    field_simp
+    nlinarith
+  have result := dyadic_minimax_lower N M l hN hl p b B hp Bp.le v size mom
+  have amp : F.toReal*(B^p*Real.sqrt ((8*l:ℝ)/(2*N))/16)=A := by
+    dsimp [A]; rw [← norm]; ring
+  exact amp ▸ result
+end TranAtomicAxis
