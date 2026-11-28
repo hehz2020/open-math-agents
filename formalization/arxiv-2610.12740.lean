@@ -6915,3 +6915,631 @@ theorem minimax_fixed_count_reduction {d n m : ℕ} {p b : ℝ} (hp : 1≤p)
   exact add_le_add le_rfl (mul_le_mul_of_nonneg_right hta zero_le)
 
 end CriticalSliced
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory Finset
+open scoped NNReal ENNReal
+
+/-- A binomial thinning of a Poisson sample count has exactly the scaled
+Poisson law, allowing zero intensity and either endpoint probability. -/
+theorem poisson_binomial_thinning (k : ℝ≥0) (p : unitInterval) :
+    Measure.sum (fun n : ℕ => (poissonMeasure k {n}) • binomial n p) =
+      poissonMeasure (k*(p:ℝ).toNNReal) := by
+  let a : ℝ≥0 := k*(p:ℝ).toNNReal
+  let b : ℝ≥0 := k*(1-(p:ℝ)).toNNReal
+  have ha : (a:ℝ)=(k:ℝ)*(p:ℝ) := by simp [a,Real.toNNReal_of_nonneg p.property.1]
+  have hb : (b:ℝ)=(k:ℝ)*(1-(p:ℝ)) := by simp [b,Real.toNNReal_of_nonneg (sub_nonneg.mpr p.property.2)]
+  have hab : (k:ℝ)=(a:ℝ)+b := by rw [ha,hb]; ring
+  apply Measure.ext_of_singleton
+  intro j
+  let w (n : ℕ) := (poissonMeasure k).real {n} * (binomial n p).real {j}
+  have wz (n : ℕ) (hn : n<j) : w n=0 := by simp [w,binomial_real_singleton,Nat.choose_eq_zero_of_lt hn]
+  have shift (m : ℕ) : w (m+j) = (poissonMeasure a).real {j} * (poissonMeasure b).real {m} := by
+    dsimp [w]
+    simp only [poissonMeasure_real_singleton,binomial_real_singleton,Nat.add_sub_cancel]
+    rw [Nat.cast_choose ℝ (show j ≤ m+j by omega),Nat.add_sub_cancel]
+    have e : Real.exp (-(k:ℝ))=Real.exp (-(a:ℝ))*Real.exp (-(b:ℝ)) := by
+      rw [← Real.exp_add]
+      congr 1
+      linarith
+    rw [e,ha,hb,pow_add,mul_pow,mul_pow]
+    have fj : (j.factorial:ℝ)≠0 := by positivity
+    have fm : (m.factorial:ℝ)≠0 := by positivity
+    have fnn : ((m+j).factorial:ℝ)≠0 := by positivity
+    field_simp
+  have sum : HasSum w ((poissonMeasure a).real {j}) := by
+    rw [← hasSum_nat_add_iff' j]
+    rw [Finset.sum_eq_zero (fun r hr => wz r (mem_range.mp hr)),sub_zero]
+    simp_rw [shift]
+    have base : HasSum (fun m : ℕ => (poissonMeasure b).real {m}) 1 := by
+      simpa only [poissonMeasure_real_singleton] using hasSum_one_poissonMeasure b
+    simpa using base.mul_left ((poissonMeasure a).real {j})
+  change (Measure.sum (fun n : ℕ => (poissonMeasure k {n}) • binomial n p)) {j} = poissonMeasure a {j}
+  rw [Measure.sum_apply _ (measurableSet_singleton _)]
+  simp only [Measure.smul_apply,smul_eq_mul]
+  calc
+    _ = ∑' n : ℕ, ENNReal.ofReal (w n) := by
+      apply tsum_congr
+      intro n
+      simp [w,measureReal_def]
+    _ = _ := by
+      rw [← ENNReal.ofReal_tsum_of_nonneg (fun n => mul_nonneg measureReal_nonneg measureReal_nonneg) sum.summable,sum.tsum_eq]
+      simp [measureReal_def]
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory
+open scoped NNReal ENNReal
+
+private noncomputable def eventProb {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    [IsProbabilityMeasure μ] (U : Set Ω) : unitInterval :=
+  ⟨μ.real U, measureReal_nonneg, by simpa using (measureReal_mono (μ := μ) (Set.subset_univ U))⟩
+
+noncomputable def successIndices {Ω : Type*} {n : ℕ} (U : Set Ω) (x : Fin n → Ω) : Finset (Fin n) := by
+  classical
+  exact Finset.univ.filter (fun i => x i∈U)
+
+private theorem pattern_eq {Ω : Type*} {n : ℕ} (U : Set Ω) (s : Finset (Fin n)) :
+    {x : Fin n → Ω | successIndices U x=s} = Set.univ.pi (fun i => if i∈s then U else Uᶜ) := by
+  classical
+  ext x
+  change successIndices U x=s ↔ ∀ i ∈ (Set.univ : Set (Fin n)), x i ∈ if i∈s then U else Uᶜ
+  simp only [Set.mem_univ,forall_true_left]
+  constructor
+  · intro h i
+    have hi : x i∈U ↔ i∈s := by rw [← h]; simp [successIndices]
+    by_cases hs : i∈s <;> simp [hs,hi]
+  · intro h
+    ext i
+    have hi := h i
+    by_cases hs : i∈s <;> simpa [hs,successIndices] using hi
+
+private lemma pattern_measurable {Ω : Type*} [MeasurableSpace Ω] {n : ℕ}
+    {U : Set Ω} (hU : MeasurableSet U) (s : Finset (Fin n)) :
+    MeasurableSet {x : Fin n → Ω | successIndices U x=s} := by
+  classical
+  rw [pattern_eq]
+  apply MeasurableSet.pi (Set.to_countable _)
+  intro i _
+  split_ifs <;> first | exact hU | exact hU.compl
+
+lemma measurable_successCount {Ω : Type*} [MeasurableSpace Ω] {n : ℕ}
+    {U : Set Ω} (hU : MeasurableSet U) :
+    Measurable (fun x : Fin n → Ω => (successIndices U x).card) := by
+  have m : Measurable (fun x : Fin n → Ω => successIndices U x) :=
+    measurable_to_countable' fun s => pattern_measurable hU s
+  exact (measurable_of_countable (fun s : Finset (Fin n) => s.card)).comp m
+
+private theorem iid_pattern {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+    {n : ℕ} (U : Set Ω) (s : Finset (Fin n)) :
+    Measure.pi (fun _ : Fin n => μ) {x | successIndices U x=s} = μ U ^ s.card * μ Uᶜ ^ (n-s.card) := by
+  classical
+  rw [pattern_eq,Measure.pi_pi]
+  have hi (i : Fin n) : μ (if i∈s then U else Uᶜ) = if i∈s then μ U else μ Uᶜ := by split_ifs <;> rfl
+  simp_rw [hi]
+  rw [Finset.prod_ite]
+  have e : Finset.univ.filter (fun i : Fin n => i∉s)=sᶜ := by ext i; simp
+  simp [e,Finset.card_compl]
+
+/-- Under the actual product sampling law the count in any measurable event
+has the binomial distribution, with the exact endpoint masses. -/
+theorem iid_successCount_law {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+    (n : ℕ) {U : Set Ω} (hU : MeasurableSet U) :
+    (Measure.pi (fun _ : Fin n => μ)).map (fun x => (successIndices U x).card) =
+       binomial n (eventProb μ U) := by
+  classical
+  let P := Measure.pi fun _ : Fin n => μ
+  let p : unitInterval := (eventProb μ U)
+  change P.map (fun x => (successIndices U x).card)=binomial n p
+  apply Measure.ext_of_singleton
+  intro j
+  rw [Measure.map_apply (measurable_successCount hU) (measurableSet_singleton _)]
+  let S := (Finset.univ : Finset (Fin n)).powersetCard j
+  let E (s : Finset (Fin n)) := {x : Fin n → Ω | successIndices U x=s}
+  have ev : (fun x : Fin n→Ω => (successIndices U x).card) ⁻¹' {j} = ⋃ s ∈ S, E s := by
+    ext x
+    simp only [Set.mem_preimage,Set.mem_singleton_iff,Set.mem_iUnion,exists_prop,E,Set.mem_ofPred_eq]
+    exact ⟨fun h => ⟨_,Finset.mem_powersetCard.mpr ⟨Finset.subset_univ _,h⟩,rfl⟩,
+      fun ⟨s,hs,e⟩ => e ▸ (Finset.mem_powersetCard.mp hs).2⟩
+  have hd : Set.PairwiseDisjoint (↑S) E := by
+    intro s _ t _ hst
+    exact Set.disjoint_left.mpr fun _ hs ht => hst (hs.symm.trans ht)
+  have weight (s : Finset (Fin n)) (hs : s∈S) : P (E s) = μ U^j * μ Uᶜ^(n-j) := by
+    rw [← (Finset.mem_powersetCard.mp hs).2]
+    exact iid_pattern μ U s
+  rw [ev,measure_biUnion_finset hd (fun s _ => pattern_measurable hU s),
+    Finset.sum_congr rfl weight,Finset.sum_const,Finset.card_powersetCard,Finset.card_univ,Fintype.card_fin,binomial_singleton]
+  have hc : μ Uᶜ=ENNReal.ofReal (1-(p:ℝ)) := by
+    change μ Uᶜ=ENNReal.ofReal (1-μ.real U)
+    rw [← probReal_compl_eq_one_sub hU]
+    simp [measureReal_def]
+  have hu : μ U=ENNReal.ofReal (p:ℝ) := by simp [p,eventProb,measureReal_def]
+  simp only [hc,hu,nsmul_eq_mul,ENNReal.ofReal_mul (Nat.cast_nonneg _),ENNReal.ofReal_mul (pow_nonneg p.property.1 j),
+    ENNReal.ofReal_pow p.property.1, ENNReal.ofReal_pow (sub_nonneg.mpr p.property.2),ENNReal.ofReal_natCast,mul_assoc]
+
+/-- Poissonizing the actual i.i.d. experiment gives the law used in the
+pointwise hinge estimates for each threshold. -/
+theorem poissonized_successCount_law {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+    (k : ℝ≥0) {U : Set Ω} (hU : MeasurableSet U) :
+    Measure.sum (fun n : ℕ => (poissonMeasure k {n}) •
+      (Measure.pi (fun _ : Fin n => μ)).map (fun x => (successIndices U x).card)) =
+      poissonMeasure (k * (μ U).toNNReal) := by
+  simp_rw [iid_successCount_law μ _ hU]
+  simpa only [eventProb,measureReal_def,ENNReal.toNNReal_toReal_eq] using
+    poisson_binomial_thinning k (eventProb μ U)
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory Set
+open scoped NNReal ENNReal
+
+/-- A Poisson-sized i.i.d. sample, retaining its count and all observations. -/
+abbrev RandomSample (Ω : Type*) := Σ n : ℕ, Fin n → Ω
+
+private lemma measurable_sampleMk {Ω : Type*} [MeasurableSpace Ω] (n : ℕ) :
+    Measurable (@Sigma.mk ℕ (fun m : ℕ => Fin m → Ω) n) :=
+  measurable_iff_le_map.mpr (iInf_le _ n)
+
+noncomputable def poissonSample {Ω : Type*} [MeasurableSpace Ω] (k : ℝ≥0) (μ : Measure Ω) :
+    Measure (RandomSample Ω) :=
+  Measure.sum fun n : ℕ => (poissonMeasure k {n}) •
+    (Measure.pi fun _ : Fin n => μ).map (Sigma.mk n)
+
+instance poissonSample_probability {Ω : Type*} [MeasurableSpace Ω] (k : ℝ≥0)
+    (μ : Measure Ω) [IsProbabilityMeasure μ] : IsProbabilityMeasure (poissonSample k μ) := by
+  constructor
+  rw [poissonSample,Measure.sum_apply _ MeasurableSet.univ]
+  have h (n : ℕ) : ((Measure.pi fun _ : Fin n => μ).map (@Sigma.mk ℕ (fun m : ℕ => Fin m → Ω) n)) univ=1 := by
+    rw [Measure.map_apply (measurable_sampleMk n) MeasurableSet.univ,preimage_univ,measure_univ]
+  simp only [Measure.smul_apply,smul_eq_mul,h,mul_one]
+  simpa using (lintegral_countable' (μ := poissonMeasure k) (fun _ : ℕ => (1:ℝ≥0∞))).symm
+
+noncomputable def sampleCount {Ω : Type*} (U : Set Ω) (z : RandomSample Ω) : ℕ :=
+  (successIndices U z.2).card
+
+lemma measurable_sampleCount {Ω : Type*} [MeasurableSpace Ω] {U : Set Ω} (hU : MeasurableSet U) :
+    Measurable (sampleCount U) := by
+  intro s hs
+  apply MeasurableSpace.measurableSet_iInf.mpr
+  intro n
+  exact (measurable_successCount (n := n) hU) hs
+
+/-- Count law on a common sample space that is independent of the threshold. -/
+theorem sampleCount_law {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+    (k : ℝ≥0) {U : Set Ω} (hU : MeasurableSet U) :
+    (poissonSample k μ).map (sampleCount U) = poissonMeasure (k*(μ U).toNNReal) := by
+  rw [poissonSample,Measure.map_sum (measurable_sampleCount hU).aemeasurable]
+  simpa only [Measure.map_smul,Measure.map_map (measurable_sampleCount hU) (measurable_sampleMk _),
+    Function.comp_def,sampleCount] using poissonized_successCount_law μ k hU
+
+/-- The estimator evaluated at two empirical threshold counts has exactly the
+expectation used in the established scalar bias bound. -/
+theorem empirical_hinge_mean {Ω Λ : Type*} [MeasurableSpace Ω] [MeasurableSpace Λ]
+    (μ : Measure Ω) (ν : Measure Λ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    (k : ℝ≥0) (K η : ℝ) {U : Set Ω} {V : Set Λ} (hU : MeasurableSet U) (hV : MeasurableSet V) :
+    (∫ z : RandomSample Ω × RandomSample Λ, PoissonBlock.positivePartEstimate k K η
+        (sampleCount U z.1) (sampleCount V z.2) ∂(poissonSample k μ).prod (poissonSample k ν)) =
+    ∫ z : ℕ×ℕ, PoissonBlock.positivePartEstimate k K η z.1 z.2
+      ∂(poissonMeasure (k*(μ U).toNNReal)).prod (poissonMeasure (k*(ν V).toNNReal)) := by
+  rw [← sampleCount_law μ k hU,← sampleCount_law ν k hV,Measure.map_prod_map _ _ (measurable_sampleCount hU) (measurable_sampleCount hV)]
+  rw [integral_map ((measurable_sampleCount hU).prodMap (measurable_sampleCount hV)).aemeasurable
+    (measurable_of_countable (fun z : ℕ×ℕ => PoissonBlock.positivePartEstimate k K η z.1 z.2)).aestronglyMeasurable]
+  rfl
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory Set Finset
+open scoped NNReal ENNReal
+
+private noncomputable def obsValue (i : ℕ) (z : RandomSample ℝ) : ℝ :=
+  if h : i<z.1 then z.2 ⟨i,h⟩ else 0
+
+private lemma measurable_obsValue (i : ℕ) : Measurable (obsValue i) := by
+  intro s hs
+  apply MeasurableSpace.measurableSet_iInf.mpr
+  intro n
+  by_cases h : i<n
+  · exact (show Measurable (fun x : Fin n→ℝ => obsValue i ⟨n,x⟩) by
+      simpa only [obsValue,dif_pos h] using measurable_pi_apply (⟨i,h⟩ : Fin n)) hs
+  · exact (show Measurable (fun x : Fin n→ℝ => obsValue i ⟨n,x⟩) by
+      simp only [obsValue,dif_neg h]; exact measurable_const) hs
+
+private lemma measurable_sampleSize : Measurable (fun z : RandomSample ℝ => z.1) := by
+  intro s hs
+  apply MeasurableSpace.measurableSet_iInf.mpr
+  intro n
+  exact (measurable_const : Measurable (fun _ : Fin n→ℝ => n)) hs
+
+/-- Joint measurability of the strict empirical tail count in both the random
+finite data and the continuous threshold. -/
+theorem measurable_thresholdCount :
+    Measurable (fun z : RandomSample ℝ × ℝ => sampleCount (Ioi z.2) z.1) := by
+  classical
+  let f (z : RandomSample ℝ × ℝ) (n : ℕ) := ∑ i ∈ range n, if z.2<obsValue i z.1 then (1:ℕ) else 0
+  have h (n : ℕ) : Measurable (fun z => f z n) := by
+    apply Finset.measurable_sum
+    intro i _
+    exact Measurable.ite (measurableSet_lt measurable_snd ((measurable_obsValue i).comp measurable_fst)) measurable_const measurable_const
+  have mf : Measurable (fun z : (RandomSample ℝ × ℝ) × ℕ => f z.1 z.2) := measurable_from_prod_countable_left h
+  have eq (z : RandomSample ℝ × ℝ) : sampleCount (Ioi z.2) z.1=f z z.1.1 := by
+    rcases z with ⟨⟨n,x⟩,t⟩
+    dsimp only [f]
+    rw [← Fin.sum_univ_eq_sum_range]
+    simp [successIndices,sampleCount,obsValue,Finset.sum_boole]
+  simpa only [eq,Function.comp_def,id_eq] using mf.comp (measurable_id.prodMk (measurable_sampleSize.comp measurable_fst))
+
+/-- Layer cake for the actual empirical count, with a deterministic finite
+tuple of arbitrary size including the empty sample. -/
+theorem empirical_tail_layer (z : RandomSample ℝ) {p : ℝ} (hp : 0<p) :
+    (∫⁻ y in Ioi (0:ℝ), ENNReal.ofReal (y^(p-1))*(sampleCount (Ioi y) z : ℝ≥0∞)) =
+      (∑ i : Fin z.1, ENNReal.ofReal ((max (z.2 i) 0)^p)) / ENNReal.ofReal p := by
+  classical
+  let X (i : Fin z.1) := max (z.2 i) 0
+  have hX : AEMeasurable X Measure.count := (measurable_of_countable _).aemeasurable
+  have hX0 : 0≤ᵐ[Measure.count] X := ae_of_all _ (fun i => le_max_right _ _)
+  have hcount (y : ℝ) (hy : y∈Ioi (0:ℝ)) :
+      Measure.count {i | y<X i} = (sampleCount (Ioi y) z:ℝ≥0∞) := by
+    have eq : {i | y<X i} = (successIndices (Ioi y) z.2 : Set (Fin z.1)) := by
+      ext i
+      simp [X,successIndices,lt_max_iff,not_lt.mpr (show 0<y from hy).le]
+    rw [eq,Measure.count_apply_finset]
+    rfl
+  calc
+    _ = ∫⁻ y in Ioi (0:ℝ), Measure.count {i | y<X i} * ENNReal.ofReal (y^(p-1)) := by
+      apply setLIntegral_congr_fun measurableSet_Ioi
+      intro y hy
+      simp only [hcount y hy,mul_comm]
+    _ = _ := by
+      have he := lintegral_rpow_eq_lintegral_meas_lt_mul Measure.count hX0 hX hp
+      rw [lintegral_count,tsum_fintype] at he
+      change _ = (∑ i : Fin z.1, ENNReal.ofReal (X i ^ p)) / ENNReal.ofReal p
+      rw [he,mul_comm,ENNReal.mul_div_cancel_right (ENNReal.ofReal_ne_zero_iff.mpr hp) ENNReal.ofReal_ne_top]
+
+/-- One signed half-plane contribution for the powered transport estimator. -/
+noncomputable def halfEstimator (p k K η : ℝ) (z : RandomSample ℝ × RandomSample ℝ) : ℝ :=
+  ∫ y in Ioi (0:ℝ), ∫ x, if x∈Ioc (-y) y then (y-x)^(p-2)*
+    PoissonBlock.positivePartEstimate k K η (sampleCount (Ioi x) z.1) (sampleCount (Ioi y) z.2) else 0
+
+theorem measurable_halfEstimator (p k K η : ℝ) : Measurable (halfEstimator p k K η) := by
+  let S := RandomSample ℝ × RandomSample ℝ
+  let T := (S × ℝ) × ℝ
+  have mx : Measurable (fun t : T => sampleCount (Ioi t.2) t.1.1.1) :=
+    measurable_thresholdCount.comp (((measurable_fst.comp measurable_fst).comp measurable_fst).prodMk measurable_snd)
+  have my : Measurable (fun t : T => sampleCount (Ioi t.1.2) t.1.1.2) :=
+    measurable_thresholdCount.comp (((measurable_snd.comp measurable_fst).comp measurable_fst).prodMk (measurable_snd.comp measurable_fst))
+  have mh : Measurable (fun t : T => PoissonBlock.positivePartEstimate k K η
+    (sampleCount (Ioi t.2) t.1.1.1) (sampleCount (Ioi t.1.2) t.1.1.2)) :=
+    (measurable_of_countable (fun v : ℕ×ℕ => PoissonBlock.positivePartEstimate k K η v.1 v.2)).comp (mx.prodMk my)
+  have ms : MeasurableSet {t : T | t.2∈Ioc (-t.1.2) t.1.2} :=
+    (measurableSet_lt (measurable_snd.comp measurable_fst).neg measurable_snd).inter
+      (measurableSet_le measurable_snd (measurable_snd.comp measurable_fst))
+  have h : Measurable (fun t : T => if t.2∈Ioc (-t.1.2) t.1.2 then (t.1.2-t.2)^(p-2)*
+      PoissonBlock.positivePartEstimate k K η (sampleCount (Ioi t.2) t.1.1.1) (sampleCount (Ioi t.1.2) t.1.1.2) else 0) :=
+    Measurable.ite ms ((((measurable_snd.comp measurable_fst).sub measurable_snd).pow_const _).mul mh) measurable_const
+  exact (h.stronglyMeasurable.integral_prod_right' (ν := volume)).integral_prod_right' (ν := volume.restrict (Ioi 0)) |>.measurable
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory Set
+open scoped NNReal ENNReal
+
+private lemma abs_integral_lintegral {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (f : Ω→ℝ) :
+    ENNReal.ofReal |∫ x, f x ∂μ| ≤ ∫⁻ x, ENNReal.ofReal |f x| ∂μ := by
+  simpa only [← ofReal_norm,Real.norm_eq_abs] using enorm_integral_le_lintegral_enorm (μ := μ) f
+
+/-- A signed triangular integral is bounded by the weighted radial integral
+of any pointwise envelope, with the exact geometric constant. -/
+theorem signed_triangle_bound {p : ℝ} (hp : 1<p) (f : ℝ → ℝ → ℝ) (E : ℝ → ℝ≥0∞)
+    (h : ∀ (y : ℝ), 0<y → ∀ x∈Ioc (-y) y, ENNReal.ofReal |f x y| ≤ E y) :
+    ENNReal.ofReal |∫ y in Ioi (0:ℝ), ∫ x in Ioc (-y) y, (y-x)^(p-2)*f x y| ≤
+      ENNReal.ofReal (2^(p-1)/(p-1)) * ∫⁻ y in Ioi 0, ENNReal.ofReal (y^(p-1))*E y := by
+  apply (abs_integral_lintegral _ _).trans
+  rw [← lintegral_const_mul' _ _ ENNReal.ofReal_ne_top]
+  apply setLIntegral_mono' measurableSet_Ioi
+  intro y hy
+  apply (abs_integral_lintegral _ _).trans
+  calc
+    _ ≤ ∫⁻ x in Ioc (-y) y, ENNReal.ofReal ((y-x)^(p-2))*E y := by
+      apply setLIntegral_mono' measurableSet_Ioc
+      intro x hx
+      have hw := Real.rpow_nonneg (sub_nonneg.mpr hx.2) (p-2)
+      simp only [abs_mul,abs_of_nonneg hw,ENNReal.ofReal_mul hw]
+      exact mul_le_mul_of_nonneg_left (h y hy x hx) zero_le
+    _ = _ := by rw [lintegral_mul_const _ (by fun_prop),PoissonBlock.triangular_weight hp hy,mul_assoc]
+
+lemma halfEstimator_eq_setIntegral (p k K η : ℝ) (z : RandomSample ℝ×RandomSample ℝ) :
+    halfEstimator p k K η z = ∫ y in Ioi (0:ℝ), ∫ x in Ioc (-y) y,
+      (y-x)^(p-2)*PoissonBlock.positivePartEstimate k K η
+        (sampleCount (Ioi x) z.1) (sampleCount (Ioi y) z.2) := by
+  unfold halfEstimator
+  apply integral_congr_ae
+  filter_upwards with y
+  rw [← integral_indicator (μ := volume) (f := fun x : ℝ => (y-x)^(p-2)*PoissonBlock.positivePartEstimate k K η
+    (sampleCount (Ioi x) z.1) (sampleCount (Ioi y) z.2)) (measurableSet_Ioc (a := -y) (b := y))]
+  apply integral_congr_ae
+  filter_upwards with x
+  by_cases hx : x∈Ioc (-y) y <;> simp [hx]
+
+/-- The absolute value of the actual signed transport estimate on every
+finite sample is dominated by the sum of pth powers of outer observations. -/
+theorem halfEstimator_envelope {p k K η : ℝ} (hp : 1<p) (hk : 0<k) (hK : 0<K) (hη : 0<η)
+    (z : RandomSample ℝ × RandomSample ℝ) :
+    let D := (4*(1+(2+Real.exp (η*K/2))/Real.pi)/k)*(1+K)
+    ENNReal.ofReal |halfEstimator p k K η z| ≤ ENNReal.ofReal (2^(p-1)/(p-1)) *
+      (ENNReal.ofReal D * ((∑ i : Fin z.2.1, ENNReal.ofReal ((max (z.2.2 i) 0)^p))/ENNReal.ofReal p)) := by
+  intro D
+  let c := 4*(1+(2+Real.exp (η*K/2))/Real.pi)/k
+  have c0 : 0≤c := by dsimp [c]; positivity
+  have hD : 0≤D := mul_nonneg c0 (by linarith)
+  have pair (A B : ℕ) : ENNReal.ofReal |PoissonBlock.positivePartEstimate k K η A B| ≤
+      ENNReal.ofReal D * (B:ℝ≥0∞) := by
+    have hb := PoissonBlock.positivePart_outer_envelope A B hk hK hη
+    change |PoissonBlock.positivePartEstimate k K η A B| ≤ c*(if B≠0 ∧ _ then (B:ℝ)+K else 0) at hb
+    rw [← ENNReal.ofReal_natCast B,← ENNReal.ofReal_mul hD]
+    apply ENNReal.ofReal_le_ofReal
+    apply hb.trans
+    change _ ≤ c*(1+K)*(B:ℝ)
+    rw [mul_assoc]
+    apply mul_le_mul_of_nonneg_left _ c0
+    split_ifs with active
+    · have hB : (1:ℝ)≤B := by exact_mod_cast (Nat.one_le_iff_ne_zero.mpr active.1)
+      nlinarith only [mul_nonneg (show 0≤(B:ℝ)-1 by linarith) hK.le]
+    · positivity
+  rw [halfEstimator_eq_setIntegral]
+  apply (signed_triangle_bound hp _ (fun y => ENNReal.ofReal D*(sampleCount (Ioi y) z.2 : ℝ≥0∞))
+    (fun _ _ _ _ => pair _ _)).trans
+  apply mul_le_mul_of_nonneg_left _ zero_le
+  rw [← empirical_tail_layer z.2 (by linarith : 0<p),← lintegral_const_mul' _ _ ENNReal.ofReal_ne_top]
+  exact le_of_eq (lintegral_congr fun y => by ac_rfl)
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory Set
+open scoped NNReal ENNReal
+
+private lemma pos_moment_le (ν : Measure ℝ) {p : ℝ} (hp : 0≤p) :
+    (∫⁻ v, ENNReal.ofReal ((max v 0)^(2*p)) ∂ν) ≤ ∫⁻ v, (ENNReal.ofReal |v|)^(2*p) ∂ν := by
+  apply lintegral_mono
+  intro x
+  dsimp only
+  rw [ENNReal.ofReal_rpow_of_nonneg (abs_nonneg _) (by positivity : 0≤2*p)]
+  exact ENNReal.ofReal_le_ofReal (Real.rpow_le_rpow (le_max_right _ _)
+    (max_le (le_abs_self _) (abs_nonneg _)) (by positivity))
+
+noncomputable def thresholdBias (μ ν : Measure ℝ) (k : ℝ≥0) (K η x y : ℝ) : ℝ :=
+  |(∫ z : RandomSample ℝ × RandomSample ℝ, PoissonBlock.positivePartEstimate k K η
+      (sampleCount (Ioi x) z.1) (sampleCount (Ioi y) z.2) ∂(poissonSample k μ).prod (poissonSample k ν)) -
+    max (ν.real (Ioi y)-μ.real (Ioi x)) 0|
+
+lemma thresholdBias_eq (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    (k : ℝ≥0) (hk : 0<k) (K η x y : ℝ) :
+    thresholdBias μ ν k K η x y =
+      PoissonBlock.hingeBias k K η (k*(μ (Ioi x)).toNNReal) (k*(ν (Ioi y)).toNNReal) := by
+  unfold thresholdBias PoissonBlock.hingeBias
+  rw [empirical_hinge_mean μ ν k K η measurableSet_Ioi measurableSet_Ioi]
+  have he : ((↑(k*(ν (Ioi y)).toNNReal):ℝ) - (↑(k*(μ (Ioi x)).toNNReal):ℝ))/(k:ℝ) =
+      ν.real (Ioi y)-μ.real (Ioi x) := by
+    simp only [NNReal.coe_mul,ENNReal.coe_toNNReal_eq_toReal,measureReal_def]
+    rw [← mul_sub,mul_div_cancel_left₀ _ (show (k:ℝ)≠0 from (show (0:ℝ)<k from hk).ne')]
+  rw [he]
+
+/-- Integrated absolute local bias on the entire upper transport triangle,
+now expressed directly under the Poisson-sized i.i.d. sampling experiment
+and using strict empirical tails from the same sample at all thresholds. -/
+theorem empirical_triangular_bias (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    {p J K η : ℝ} (k : ℝ≥0) (hp : 1<p) (hJ : 0<J) (hk : (1:ℝ)≤k)
+    (hK : 1≤K) (hη : 0<η) (hη1 : η≤1)
+    (hmom : (∫⁻ v, (ENNReal.ofReal |v|)^(2*p) ∂ν) ≤ ENNReal.ofReal (J^2)) :
+    (∫⁻ y in Ioi 0, ∫⁻ x in Ioc (-y) y, ENNReal.ofReal ((y-x)^(p-2)) *
+        ENNReal.ofReal (thresholdBias μ ν k K η x y)) ≤
+    ENNReal.ofReal (2^(p-1)/(p-1)) * ENNReal.ofReal ((128/Real.sqrt η)*J*
+      ((1+Real.sqrt (Real.log k))/Real.sqrt ((k:ℝ)*K) + 2*(K*Real.exp (2*η*K))/Real.sqrt k)) := by
+  let X (v : ℝ) := max v 0
+  have hX : AEMeasurable X ν := (measurable_id.max measurable_const).aemeasurable
+  have hX0 : 0≤ᵐ[ν] X := ae_of_all _ fun _ => le_max_right _ _
+  have h := PoissonBlock.hingeBias_triangular ν hX hX0 (fun x _ => k*(μ (Ioi x)).toNNReal)
+      hp hJ hk hK hη hη1 ((pos_moment_le ν (by linarith : 0≤p)).trans hmom)
+  apply le_trans _ h
+  apply le_of_eq
+  apply setLIntegral_congr_fun measurableSet_Ioi
+  intro y hy
+  have ht : {v : ℝ | y<X v}=Ioi y := by
+    ext v
+    simp [X,not_lt.mpr (show 0<y from hy).le]
+  simp only [ht,Real.toNNReal_coe,thresholdBias_eq μ ν k (show 0<k by exact_mod_cast (show (0:ℝ)<k by linarith))]
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory Set Finset
+open scoped NNReal ENNReal
+
+/-- Uncentered second moment of the Poisson sample size is finite, also at zero. -/
+lemma poisson_count_square_lt_top (k : ℝ≥0) :
+    (∫⁻ n : ℕ, ENNReal.ofReal ((n:ℝ)^2) ∂poissonMeasure k) < ⊤ := by
+  let μ := poissonMeasure k
+  have point (n : ℕ) : ENNReal.ofReal ((n:ℝ)^2) ≤
+      2 * ENNReal.ofReal (((n:ℝ)-k)^2) + ENNReal.ofReal (2*(k:ℝ)^2) := by
+    have h : (n:ℝ)^2 ≤ 2*((n:ℝ)-k)^2+2*(k:ℝ)^2 := by nlinarith only [sq_nonneg ((n:ℝ)-2*k)]
+    simpa (disch := positivity) only [ENNReal.ofReal_add,ENNReal.ofReal_mul,ENNReal.ofReal_ofNat] using ENNReal.ofReal_le_ofReal h
+  calc
+    _ ≤ ∫⁻ n : ℕ, 2*ENNReal.ofReal (((n:ℝ)-k)^2)+ENNReal.ofReal (2*(k:ℝ)^2) ∂μ := lintegral_mono point
+    _ = 2*ENNReal.ofReal k+ENNReal.ofReal (2*(k:ℝ)^2) := by
+      rw [lintegral_add_right _ measurable_const,lintegral_const_mul' _ _ (by norm_num),lintegral_const,measure_univ,mul_one,
+        PoissonBlock.poisson_centered_second]
+    _ < _ := by finiteness
+
+noncomputable def sampleSum {Ω : Type*} (g : Ω→ℝ) (z : RandomSample Ω) : ℝ := ∑ i, g (z.2 i)
+
+lemma measurable_sampleSum {Ω : Type*} [MeasurableSpace Ω] {g : Ω→ℝ} (hg : Measurable g) :
+    Measurable (sampleSum g) := by
+  intro s hs
+  apply MeasurableSpace.measurableSet_iInf.mpr
+  intro n
+  exact (show Measurable (fun x : Fin n→Ω => ∑ i, g (x i)) from
+    Finset.measurable_sum _ (fun i _ => hg.comp (measurable_pi_apply i))) hs
+
+/-- A Poisson sum of square-integrable marks has finite second moment.
+The bound here only uses the empirical Cauchy-Schwarz inequality. -/
+theorem poissonSample_sum_square {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+    (k : ℝ≥0) (g : Ω→ℝ) (hg : Measurable g) :
+    (∫⁻ z, ENNReal.ofReal ((sampleSum g z)^2) ∂poissonSample k μ) ≤
+      (∫⁻ m : ℕ, ENNReal.ofReal ((m:ℝ)^2) ∂poissonMeasure k) * ∫⁻ x, ENNReal.ofReal ((g x)^2) ∂μ := by
+  let M := ∫⁻ x, ENNReal.ofReal ((g x)^2) ∂μ
+  let h (z : RandomSample Ω) := ENNReal.ofReal ((sampleSum g z)^2)
+  have mh : Measurable h := by dsimp only [h]; exact ENNReal.measurable_ofReal.comp ((measurable_sampleSum hg).pow_const _)
+  have mf : Measurable (fun x => ENNReal.ofReal ((g x)^2)) := ENNReal.measurable_ofReal.comp (hg.pow_const _)
+  have single (n : ℕ) (i : Fin n) : (∫⁻ x : Fin n → Ω, ENNReal.ofReal ((g (x i))^2) ∂Measure.pi (fun _ => μ)) = M :=
+    (measurePreserving_eval (fun _ : Fin n => μ) i).lintegral_comp mf
+  have per (n : ℕ) : (∫⁻ x : Fin n→Ω, h ⟨n,x⟩ ∂Measure.pi (fun _ => μ)) ≤ ENNReal.ofReal ((n:ℝ)^2)*M := by
+    calc
+      _ ≤ ∫⁻ x : Fin n→Ω, (n:ℝ≥0∞)*∑ i, ENNReal.ofReal ((g (x i))^2) ∂Measure.pi (fun _ => μ) := by
+        apply lintegral_mono
+        intro x
+        have hs := sq_sum_le_card_mul_sum_sq (s := (univ : Finset (Fin n))) (f := fun i => g (x i))
+        have e := ENNReal.ofReal_le_ofReal hs
+        simpa only [h,sampleSum,card_univ,Fintype.card_fin,ENNReal.ofReal_mul (Nat.cast_nonneg _),
+          ENNReal.ofReal_natCast,ENNReal.ofReal_sum_of_nonneg (fun i _ => sq_nonneg (g (x i)))] using e
+      _ = _ := by
+        rw [lintegral_const_mul' _ _ (by finiteness), lintegral_finsetSum (f := fun i (x : Fin n → Ω) => ENNReal.ofReal ((g (x i))^2)) univ (fun i _ => mf.comp (measurable_pi_apply i))]
+        simp_rw [single]
+        simp [ENNReal.ofReal_pow (Nat.cast_nonneg n),pow_two,mul_assoc]
+  change (∫⁻ z, h z ∂_) ≤ _ * M
+  rw [poissonSample,lintegral_sum_measure]
+  simp_rw [lintegral_smul_measure, smul_eq_mul, lintegral_map mh (measurable_sampleMk _)]
+  calc
+    _ ≤ ∑' n : ℕ, poissonMeasure k {n} * (ENNReal.ofReal ((n:ℝ)^2)*M) :=
+      ENNReal.tsum_le_tsum fun n => mul_le_mul_of_nonneg_left (per n) zero_le
+    _ = _ := by
+      rw [lintegral_countable',← ENNReal.tsum_mul_right]
+      apply tsum_congr
+      intro i
+      ac_rfl
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory Set Finset
+open scoped NNReal ENNReal
+
+/-- Square integrability of the implemented signed transport estimator
+on the critical moment class. No moment assumption on the inner law is needed. -/
+theorem halfEstimator_memLp_two (μ ν : Measure ℝ) [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    {p K η : ℝ} (k : ℝ≥0) (hp : 1<p) (hk : 0<k) (hK : 0<K) (hη : 0<η)
+    (hm : (∫⁻ x, (ENNReal.ofReal |x|)^(2*p) ∂ν) < ⊤) :
+    MemLp (halfEstimator p k K η) 2 ((poissonSample k μ).prod (poissonSample k ν)) := by
+  let g (x : ℝ) := (max x 0)^p
+  have mg : Measurable g := by dsimp [g]; fun_prop
+  have g0 (t : ℝ) : 0 ≤ g t := Real.rpow_nonneg (le_max_right _ _) _
+  have s0 (z : RandomSample ℝ) : 0 ≤ sampleSum g z := Finset.sum_nonneg fun i _ => g0 _
+  have gs (t : ℝ) : g t^2 = (max t 0)^(2*p) := by
+    calc
+      _ = ((max t 0)^p)^(2:ℝ) := by simp [g]
+      _ = _ := by rw [← Real.rpow_mul (le_max_right _ _),mul_comm]
+  have gm : (∫⁻ t, ENNReal.ofReal ((g t)^2) ∂ν)<⊤ := by
+    simp_rw [gs]
+    exact (pos_moment_le ν (by linarith : 0 ≤ p)).trans_lt hm
+  let D := (4*(1+(2+Real.exp (η*K/2))/Real.pi)/(k:ℝ))*(1+K)
+  let C := ENNReal.ofReal (2^(p-1)/(p-1))*ENNReal.ofReal D/(ENNReal.ofReal p)
+  have cp : ENNReal.ofReal p ≠ 0 := ENNReal.ofReal_ne_zero_iff.mpr (by linarith)
+  have ctop : C < ⊤ := by dsimp [C]; rw [div_eq_mul_inv]; exact ENNReal.mul_lt_top (by finiteness) (ENNReal.inv_lt_top.mpr (pos_iff_ne_zero.mpr cp))
+  let P := (poissonSample k μ).prod (poissonSample k ν)
+  let T := halfEstimator p k K η
+  have mt : Measurable T := measurable_halfEstimator _ _ _ _
+  have point (z : RandomSample ℝ × RandomSample ℝ) : ENNReal.ofReal |T z| ≤ C*ENNReal.ofReal (sampleSum g z.2) := by
+    apply (halfEstimator_envelope hp (show (0:ℝ)<k from hk) hK hη z).trans_eq
+    simp only [C,D,sampleSum, ENNReal.ofReal_sum_of_nonneg (fun i _ => g0 (z.2.2 i)),g,div_eq_mul_inv]
+    ac_rfl
+  have p2 (z : RandomSample ℝ × RandomSample ℝ) : ENNReal.ofReal ((T z)^2) ≤ C^2*ENNReal.ofReal ((sampleSum g z.2)^2) := by
+    have q := pow_le_pow_left' (point z) 2
+    simpa only [mul_pow,← ENNReal.ofReal_pow (abs_nonneg _),sq_abs,← ENNReal.ofReal_pow (s0 _)] using q
+  have ms : Measurable (fun z : RandomSample ℝ => ENNReal.ofReal ((sampleSum g z)^2)) :=
+    ENNReal.measurable_ofReal.comp ((measurable_sampleSum mg).pow_const _)
+  have snd : (∫⁻ z : RandomSample ℝ × RandomSample ℝ, ENNReal.ofReal ((sampleSum g z.2)^2) ∂P) =
+      ∫⁻ z, ENNReal.ofReal ((sampleSum g z)^2) ∂poissonSample k ν :=
+    measurePreserving_snd.lintegral_comp ms
+  apply (memLp_two_iff_integrable_sq mt.aestronglyMeasurable).mpr
+  refine ⟨(mt.pow_const _).aestronglyMeasurable,?_⟩
+  rw [hasFiniteIntegral_iff_enorm]
+  change (∫⁻ z, ‖T z^2‖ₑ ∂P)<⊤
+  simp only [Real.enorm_of_nonneg (sq_nonneg _)]
+  apply (lintegral_mono p2).trans_lt
+  rw [lintegral_const_mul' _ _ (ENNReal.pow_ne_top ctop.ne),snd]
+  exact ENNReal.mul_lt_top (ENNReal.pow_lt_top ctop) ((poissonSample_sum_square ν k g mg).trans_lt
+    (ENNReal.mul_lt_top (poisson_count_square_lt_top k) gm))
+
+end CriticalSliced.Sampling
+
+namespace CriticalSliced.Sampling
+open MeasureTheory ProbabilityTheory Finset
+open scoped NNReal ENNReal
+
+theorem lintegral_poissonSample {Ω : Type*} [MeasurableSpace Ω] (k : ℝ≥0) (μ : Measure Ω)
+    (g : RandomSample Ω→ℝ≥0∞) (mg : Measurable g) :
+    (∫⁻ z, g z ∂poissonSample k μ) = ∑' n : ℕ, poissonMeasure k {n} *
+       ∫⁻ x : Fin n → Ω, g ⟨n,x⟩ ∂Measure.pi (fun _ => μ) := by
+  rw [poissonSample,lintegral_sum_measure]
+  simp_rw [lintegral_smul_measure,smul_eq_mul,lintegral_map mg (measurable_sampleMk _)]
+
+private lemma poisson_mass_shift (k : ℝ≥0) (n : ℕ) :
+    poissonMeasure k {n+1} * ((n:ℝ≥0∞)+1) = (k:ℝ≥0∞)*poissonMeasure k {n} := by
+  have h : (poissonMeasure k).real {n+1} * ((n:ℝ)+1) = (k:ℝ)*(poissonMeasure k).real {n} := by
+    simp only [poissonMeasure_real_singleton,pow_succ,Nat.factorial_succ,Nat.cast_add,Nat.cast_one,Nat.cast_mul]
+    field_simp <;> ring
+  have v := congrArg ENNReal.ofReal h
+  rw [ENNReal.ofReal_mul (show 0 ≤ (poissonMeasure k).real {n+1} from measureReal_nonneg)] at v
+  simpa only [ENNReal.ofReal_mul (show 0≤(k:ℝ) from k.property),
+    measureReal_def,ENNReal.ofReal_toReal (measure_ne_top _ _),ENNReal.ofReal_add (Nat.cast_nonneg n) zero_le_one,
+    ENNReal.ofReal_one,ENNReal.ofReal_natCast,ENNReal.ofReal_coe_nnreal] using v
+
+noncomputable def deletionSum {Ω : Type*} (F : Ω × RandomSample Ω → ℝ≥0∞) : RandomSample Ω → ℝ≥0∞
+  | ⟨0,_⟩ => 0
+  | ⟨n+1,x⟩ => ∑ i : Fin (n+1), F (x i, ⟨n,fun j => x (i.succAbove j)⟩)
+
+private lemma measurable_deletionTerm {Ω : Type*} [MeasurableSpace Ω] {F : Ω×RandomSample Ω → ℝ≥0∞}
+    (hF : Measurable F) {n : ℕ} (i : Fin (n+1)) :
+    Measurable (fun x : Fin (n+1)→Ω => F (x i,⟨n,fun j => x (i.succAbove j)⟩)) :=
+  hF.comp ((measurable_pi_apply i).prodMk ((measurable_sampleMk n).comp
+    (measurable_pi_lambda _ (fun j => measurable_pi_apply (i.succAbove j)))))
+
+lemma measurable_deletionSum {Ω : Type*} [MeasurableSpace Ω] {F : Ω×RandomSample Ω → ℝ≥0∞}
+    (hF : Measurable F) : Measurable (deletionSum F) := by
+  intro s hs
+  apply MeasurableSpace.measurableSet_iInf.mpr
+  intro n
+  cases n with
+  | zero => exact (measurable_const : Measurable (fun _ : Fin 0 → Ω => (0:ℝ≥0∞))) hs
+  | succ n => exact (Finset.measurable_sum _ (fun i _ => measurable_deletionTerm (n:=n) hF i)) hs
+
+/-- Deleting one marked observation and summing over every possible deletion
+is exactly equivalent in expectation to adding one independent mark. This is
+the Mecke identity for the Poisson-sized ordered i.i.d. sample. -/
+theorem poisson_sample_mecke {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+    (k : ℝ≥0) (F : Ω×RandomSample Ω→ℝ≥0∞) (hF : Measurable F) :
+    (∫⁻ z, deletionSum F z ∂poissonSample k μ) =
+       (k:ℝ≥0∞)*∫⁻ z, ∫⁻ a, F (a,z) ∂μ ∂poissonSample k μ := by
+  let g (n : ℕ) := ∫⁻ x : Fin n→Ω, ∫⁻ a, F (a,⟨n,x⟩) ∂μ ∂Measure.pi (fun _ => μ)
+  have hsingle (n : ℕ) (i : Fin (n+1)) :
+      (∫⁻ x : Fin (n+1) → Ω, F (x i,⟨n,fun j => x (i.succAbove j)⟩) ∂Measure.pi (fun _ => μ)) = g n := by
+    let f (z : Ω×(Fin n→Ω)) := F (z.1, ⟨n,z.2⟩)
+    have mf : Measurable f := hF.comp (measurable_fst.prodMk ((measurable_sampleMk n).comp measurable_snd))
+    exact ((measurePreserving_piFinSuccAbove (fun _ : Fin (n+1) => μ) i).lintegral_comp mf).trans (lintegral_prod_symm f mf.aemeasurable)
+  have hs (n : ℕ) : (∫⁻ x : Fin (n+1)→Ω, deletionSum F ⟨n+1,x⟩ ∂Measure.pi (fun _ => μ)) = ((n:ℝ≥0∞)+1)*g n := by
+    simp only [deletionSum,lintegral_finsetSum _ (fun i _ => measurable_deletionTerm hF i),hsingle]
+    simp
+  rw [lintegral_poissonSample k μ _ (measurable_deletionSum hF),lintegral_poissonSample k μ _ hF.lintegral_prod_left']
+  rw [tsum_eq_zero_add' ENNReal.summable]
+  simp only [deletionSum,lintegral_zero,mul_zero,zero_add]
+  rw [← ENNReal.tsum_mul_left]
+  apply tsum_congr
+  intro n
+  change poissonMeasure k {n+1}*(∫⁻ x : Fin (n+1)→Ω, deletionSum F ⟨n+1,x⟩ ∂Measure.pi (fun _ => μ)) =
+      (k:ℝ≥0∞)*(poissonMeasure k {n}*g n)
+  rw [hs,← mul_assoc,poisson_mass_shift,mul_assoc]
+
+end CriticalSliced.Sampling
