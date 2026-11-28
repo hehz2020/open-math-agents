@@ -3121,3 +3121,363 @@ theorem angular_factor_bounds {d : ℕ} (v : Direction d) {p : ℝ} (hp : 0 < p)
         exact (ENNReal.rpow_le_rpow (by simpa using ENNReal.ofReal_le_ofReal bound) hp.le).trans_eq (ENNReal.one_rpow p)
       _ = 1 := by simp [prob]
 end TranAtomicAxis
+
+
+namespace TranAtomicAxis
+open MeasureTheory OMA.S_arxiv_2610_12740 CriticalSliced.FixedSample
+open scoped ENNReal
+
+private noncomputable def atomWeights {α : Type*} [Fintype α] [MeasurableSpace α]
+    (q : α → ℝ) : Measure α := Measure.sum (fun i => ENNReal.ofReal (q i) • Measure.dirac i)
+
+theorem normalized_atoms {α : Type*} [Fintype α] (q : α → ℝ) (hq : ∀ i, 0 ≤ q i)
+    (h : ∑ i, q i=1) : ∑ i, ENNReal.ofReal (q i)=1 := by
+  rw [← ENNReal.ofReal_sum_of_nonneg (fun i _ => hq i),h,ENNReal.ofReal_one]
+
+private theorem atomWeights_single {α : Type*} [Fintype α] [MeasurableSpace α]
+    [MeasurableSingletonClass α] (q : α → ℝ) (j : α) :
+    atomWeights q {j}=ENNReal.ofReal (q j) := by
+  classical
+  simp [atomWeights,Measure.sum_apply,Measure.smul_apply,Measure.dirac_apply,Set.indicator_apply]
+
+/-- Exact fixed-sample risk on the finite experiment embedded on an axis.
+Different labels may map to the same point. -/
+theorem sample_loss_sum {α : Type*} [Fintype α] [MeasurableSpace α] [MeasurableSingletonClass α]
+    {d : ℕ} (n m : ℕ) (q t : α → ℝ) (hq : ∀ i, 0 ≤ q i) (ht : ∀ i, 0 ≤ t i)
+    (Q : ∑ i, ENNReal.ofReal (q i)=1) (H : ∑ i, ENNReal.ofReal (t i)=1)
+    (r s : α → ℝ) (v : Point d) (T : Sample d n m → ℝ) (mT : Measurable T) (a : ℝ) :
+    (∫⁻ z, ENNReal.ofReal |T z-a| ∂sampleLaw n m (law _ Q r v) (law _ H s v)) =
+      ENNReal.ofReal (∑ x, ∑ y, wordMass n q x * wordMass m t y *
+        |T ((fun i => r (x i) • v),(fun i => s (y i) • v))-a|) := by
+  classical
+  letI : IsProbabilityMeasure (atomWeights q) := ⟨by simp [atomWeights,Q]⟩
+  letI : IsProbabilityMeasure (atomWeights t) := ⟨by simp [atomWeights,H]⟩
+  let h := label_samples (atomWeights q) (atomWeights t) _ _ _ _
+    (labels_to_axis _ Q r v) (labels_to_axis _ H s v) n m
+  rw [← h.lintegral_comp (show Measurable (fun z => ENNReal.ofReal |T z-a|) by fun_prop),
+    lintegral_fintype,Fintype.sum_prod_type]
+  have pos {k : ℕ} (u : α → ℝ) (hu : ∀ i, 0 ≤ u i) (x : Fin k → α) :
+      0 ≤ wordMass k u x := Finset.prod_nonneg (fun i _ => hu _)
+  rw [ENNReal.ofReal_sum_of_nonneg (fun x _ => Finset.sum_nonneg
+    (fun y _ => mul_nonneg (mul_nonneg (pos q hq x) (pos t ht y)) (abs_nonneg _)))]
+  apply Finset.sum_congr rfl; intro x _
+  rw [ENNReal.ofReal_sum_of_nonneg (fun y _ => mul_nonneg (mul_nonneg (pos q hq x) (pos t ht y)) (abs_nonneg _))]
+  apply Finset.sum_congr rfl; intro y _
+  rw [ENNReal.ofReal_mul (mul_nonneg (pos q hq x) (pos t ht y)),ENNReal.ofReal_mul (pos q hq x)]
+  simp only [← Set.singleton_prod_singleton,Measure.prod_prod,Measure.pi_singleton,
+    atomWeights_single,wordMass,ENNReal.ofReal_prod_of_nonneg (fun i _ => hq (x i)),
+    ENNReal.ofReal_prod_of_nonneg (fun i _ => ht (y i)),Prod.map_apply]
+  ac_rfl
+end TranAtomicAxis
+
+
+namespace TranAtomicAxis
+open MeasureTheory OMA.S_arxiv_2610_12740 CriticalSliced.FixedSample CriticalSliced.Blocks
+open scoped ENNReal
+/-- Embed the calibrated testing lower bound directly into the minimax risk.
+The geometric hypotheses are the moment budget and the value of the
+functional on the chosen finite laws. -/
+theorem minimax_lower_from_blocks {d : ℕ} (N M l : ℕ) (hN : 0<N) (hl : 16≤l)
+    (p b A : ℝ) (hA : 0≤A) (v : Point d) (r : Outcome (4^l) → ℝ)
+    (ω : Fin (4^l) → ℝ) (hω : ∀ i, 0<ω i) (budget : ∑ i, ω i≤1)
+    (size : ∀ i, (8*l:ℝ)≤128*N*ω i) :
+    let δ := fun i => amplitude (8*l) N (ω i)
+    let q := mass ω δ
+    ∀ (norm : ∀ u, (∀ i, |u i|≤1) → ∑ z, ENNReal.ofReal (q u z)=1),
+    let μ := fun u (h : ∀ i, |u i|≤1) => law _ (norm u h) r v
+    let hz : ∀ i : Fin (4^l), |(0 : Fin (4^l) → ℝ) i| ≤ 1 := by simp
+    (∀ u h, criticalMoment p (μ u h) ≤ ENNReal.ofReal b) →
+    (∀ u h, (slicedPower p (μ u h) (μ 0 hz)).toReal=A*∑ i, |u i|) →
+    ENNReal.ofReal (3*A*(4^l)/(100*(8*l):ℝ)) ≤ minimaxRisk d N M p b := by
+  classical
+  letI : MeasurableSpace (Outcome (4^l)) := ⊤
+  letI : MeasurableSingletonClass (Outcome (4^l)) := ⟨fun _ => trivial⟩
+  intro δ q norm μ hz moments target
+  have hp : 0<(N:ℝ) := by exact_mod_cast hN
+  have adm i := amplitude_admissible (by positivity : 0≤(8*l:ℝ)) hp (hω i) (size i)
+  have pos u (hu : ∀ i, |u i|≤1) : ∀ z, 0≤q u z :=
+    mass_nonneg budget (fun i => (adm i).1) (fun i => (adm i).2.1) hu
+  let Q := wordMass M (q 0)
+  have hQ y : 0≤Q y := Finset.prod_nonneg (fun i _ => pos 0 hz (y i))
+  have sumQ : ∑ y, Q y=1 := by
+    change (∑ y : Fin M → Outcome (4^l), ∏ i, q 0 (y i))=1
+    rw [word_sum,show ∑ z, q 0 z=1 from mass_sum _ _ _,one_pow]
+  unfold minimaxRisk
+  apply le_iInf; intro T
+  let estimator := fun (x : Fin N → Outcome (4^l)) (y : Fin M → Outcome (4^l)) =>
+    T.val ((fun i => r (x i) • v),(fun i => r (y i) • v))
+  obtain ⟨u,hu,h⟩ := amplitude_two_sample_lower N l hN hl ω hω budget size A hA Q hQ sumQ estimator
+  apply le_iSup_of_le ⟨μ u hu,moments u hu⟩
+  apply le_iSup_of_le ⟨μ 0 hz,moments 0 hz⟩
+  change _ ≤ ∫⁻ z, ENNReal.ofReal |T.val z-(slicedPower p (μ u hu) (μ 0 hz)).toReal|
+    ∂sampleLaw N M (μ u hu) (μ 0 hz)
+  rw [target u hu,sample_loss_sum N M (q u) (q 0) (pos _ hu) (pos _ hz) (norm _ hu) (norm _ hz) r r v T.val T.property]
+  exact ENNReal.ofReal_le_ofReal h
+end TranAtomicAxis
+
+
+namespace TranAtomicAxis
+open MeasureTheory OMA.S_arxiv_2610_12740 CriticalSliced.Blocks
+open scoped ENNReal
+/-- The radial moment budget uses only each block's total mass and its
+outer radius, uniformly over all perturbations of the two atom weights. -/
+theorem block_moment_budget {n d : ℕ} (lo hi ω δ u : Fin n → ℝ) (p : ℝ) (hp : 0<p)
+    (v : Point d) (lo0 : ∀ i, 0≤lo i) (order : ∀ i, lo i≤hi i)
+    (budget : ∑ i, ω i≤1) (hδ : ∀ i, 0≤δ i) (cap : ∀ i, δ i≤ω i/2)
+    (hu : ∀ i, |u i|≤1) (h : ∑ z, ENNReal.ofReal (mass ω δ u z)=1) :
+    criticalMoment p (law _ h (blockLocation lo hi) v) ≤
+      (∑ i, ENNReal.ofReal (ω i) * (ENNReal.ofReal (hi i))^(2*p))^(1/2:ℝ) *
+        ∫⁻ θ, (ENNReal.ofReal |project θ v|)^p ∂directionLaw d := by
+  rw [criticalMoment_axis_factor]
+  apply mul_le_mul_of_nonneg_right _ bot_le
+  apply ENNReal.rpow_le_rpow _ (by norm_num)
+  simp only [Fintype.sum_option,Fintype.sum_prod_type,Fintype.sum_bool]
+  have z : (ENNReal.ofReal |blockLocation lo hi none|)^(2*p)=0 := by
+    simp [blockLocation,ENNReal.zero_rpow_of_pos (show 0<2*p by positivity)]
+  rw [z,mul_zero,zero_add]
+  apply Finset.sum_le_sum
+  intro i _
+  let a := mass ω δ u (some (i,true))
+  let b := mass ω δ u (some (i,false))
+  have ha : 0≤a := mass_nonneg budget hδ cap hu _
+  have hb : 0≤b := mass_nonneg budget hδ cap hu _
+  have ab : a+b=ω i := by simp [a,b,mass]; ring
+  have bound : (ENNReal.ofReal (lo i))^(2*p) ≤ (ENNReal.ofReal (hi i))^(2*p) :=
+    ENNReal.rpow_le_rpow (ENNReal.ofReal_le_ofReal (order i)) (by positivity)
+  simp only [blockLocation,if_true,Bool.false_eq_true,if_false,
+    abs_of_nonneg (lo0 i),abs_of_nonneg ((lo0 i).trans (order i))]
+  rw [← ab,ENNReal.ofReal_add ha hb,add_mul]
+  exact add_le_add le_rfl (mul_le_mul_of_nonneg_left bound bot_le)
+end TranAtomicAxis
+
+
+namespace TranAtomicAxis
+open MeasureTheory OMA.S_arxiv_2610_12740 CriticalSliced.Blocks
+open scoped ENNReal
+/-- The critical fixed-sample minimax lower bound from separated pairs.
+The hypotheses involve only their masses, radii, and the angular factor. -/
+theorem separated_minimax_lower {d : ℕ} (N M l : ℕ) (hN : 0<N) (hl : 16≤l)
+    (p b D : ℝ) (hp : 1≤p) (hD : 0≤D) (v : Direction d)
+    (lo hi ω : Fin (4^l) → ℝ) (hω : ∀ i, 0<ω i) (budget : ∑ i, ω i≤1)
+    (size : ∀ i, (8*l:ℝ)≤128*N*ω i) (lo0 : ∀ i, 0≤lo i)
+    (within : ∀ i, lo i≤hi i) (between : ∀ i j, i<j → hi i≤lo j) :
+    let δ := fun i => amplitude (8*l) N (ω i)
+    let F := ∫⁻ θ, (ENNReal.ofReal |project θ (v:Point d)|)^p ∂directionLaw d
+    (∀ i, δ i * (hi i-lo i)^p=D) →
+    (∑ i, ENNReal.ofReal (ω i)*(ENNReal.ofReal (hi i))^(2*p))^(1/2:ℝ)*F ≤ ENNReal.ofReal b →
+    ENNReal.ofReal (3*(F.toReal*D)*(4^l)/(100*(8*l):ℝ)) ≤ minimaxRisk d N M p b := by
+  classical
+  intro δ F gaps moment
+  have p0 : 0<p := by linarith
+  have nd : 0<(N:ℝ) := by exact_mod_cast hN
+  have adm i := amplitude_admissible (by positivity : 0 ≤ (8*l:ℝ)) nd (hω i) (size i)
+  have hn i : 0 ≤ δ i := (adm i).1
+  have hc i : δ i ≤ ω i/2 := (adm i).2.1
+  let norm := fun (u : Fin (4^l) → ℝ) (hu : ∀ i, |u i|≤1) =>
+    normalized_atoms _ (mass_nonneg budget hn hc hu) (mass_sum ω δ u)
+  apply minimax_lower_from_blocks N M l hN hl p b (F.toReal*D) (mul_nonneg ENNReal.toReal_nonneg hD)
+    (v:Point d) (blockLocation lo hi) ω hω budget size norm
+  · intro u hu
+    exact (block_moment_budget lo hi ω δ u p p0 _ lo0 within budget hn hc hu _).trans moment
+  · intro u hu
+    rw [slicedPower_axis_factor p p0,radial_block_experiment lo hi ω δ u lo0 within between budget hn hc hu hp]
+    change (F * ∑ j, ENNReal.ofReal (δ j*|u j|)*(ENNReal.ofReal (hi j-lo j))^p).toReal=_
+    have term j : ENNReal.ofReal (δ j*|u j|)*(ENNReal.ofReal (hi j-lo j))^p=
+        ENNReal.ofReal (D*|u j|) := by
+      rw [ENNReal.ofReal_rpow_of_nonneg (sub_nonneg.mpr (within j)) p0.le,
+        ← ENNReal.ofReal_mul (mul_nonneg (hn j) (abs_nonneg _))]
+      congr 1; rw [← gaps j]; ring
+    simp_rw [term]
+    rw [← ENNReal.ofReal_sum_of_nonneg (fun j _ => mul_nonneg hD (abs_nonneg _)),
+      ENNReal.toReal_mul,ENNReal.toReal_ofReal (Finset.sum_nonneg (fun j _ => mul_nonneg hD (abs_nonneg _))),
+      ← Finset.mul_sum,mul_assoc]
+end TranAtomicAxis
+
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory ProbabilityTheory
+open scoped NNReal ENNReal
+/-- Replacing the deterministic Fourier cutoff by its data-dependent value
+costs a bounded second moment after taking reciprocals. -/
+theorem sqrt_increment_sq {x s K : ℝ} (x0 : 0 ≤ x) (s0 : 0 ≤ s) (K0 : 0 < K) :
+    (Real.sqrt (x+K)-Real.sqrt (s+K))^2  ≤  (x-s)^2/(s+K) := by
+  have pos : 0 < s+K := by linarith
+  have ax := Real.sq_sqrt (show 0 ≤ x+K by linarith)
+  have hsqrt := Real.sq_sqrt pos.le
+  let X := Real.sqrt (x+K)
+  let S := Real.sqrt (s+K)
+  have e : (X-S)*(X+S)=x-s := by dsimp [X,S]; nlinarith
+  have h : s+K  ≤  (X+S)^2 := by
+    change s+K  ≤  (Real.sqrt (x+K)+Real.sqrt (s+K))^2
+    nlinarith [Real.sqrt_nonneg (x+K),mul_nonneg (Real.sqrt_nonneg (x+K)) (Real.sqrt_nonneg (s+K))]
+  apply (le_div_iff₀ pos).mpr
+  calc
+    _  ≤  (X-S)^2*(X+S)^2 := mul_le_mul_of_nonneg_left h (sq_nonneg _)
+    _ = _ := by rw [← mul_pow,e]
+
+theorem cutoff_mean_square {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    (X : Ω → ℝ) {s K : ℝ} (hX : ∀ x, 0 ≤ X x) (hs : 0 ≤ s) (hK : 0 < K)
+    (moment : ∫⁻ x, ENNReal.ofReal ((X x-s)^2) ∂μ = ENNReal.ofReal s) :
+    (∫⁻ x, ENNReal.ofReal ((Real.sqrt (X x+K)-Real.sqrt (s+K))^2) ∂μ)
+       ≤  ENNReal.ofReal (s/(s+K)) := by
+  have hp : 0 < s+K := by linarith
+  calc
+    _  ≤  ∫⁻ x, ENNReal.ofReal ((X x-s)^2/(s+K)) ∂μ := lintegral_mono
+      (fun x => ENNReal.ofReal_le_ofReal (sqrt_increment_sq (hX x) hs hK))
+    _ = _ := by
+      simp_rw [div_eq_mul_inv,ENNReal.ofReal_mul (sq_nonneg _)]
+      rw [lintegral_mul_const' _ _ ENNReal.ofReal_ne_top,moment,ENNReal.ofReal_mul hs]
+/-- Uniform exponential envelope for the empirical cutoff correction, also
+for a zero Poisson rate. -/
+theorem poisson_cutoff_envelope (s : ℝ≥0) {η K : ℝ} (hη : 0 ≤ η) (hη1 : η ≤ 1) (hK : 0 < K) :
+    (∫ n : ℕ, Real.exp ((n:ℝ)*(η*K/((s:ℝ)+K))) ∂poissonMeasure s)  ≤  Real.exp (2*η*K) := by
+  let a := η*K/((s:ℝ)+K)
+  have den : 0 < (s:ℝ)+K := by positivity
+  have nonneg : 0 ≤ a := by dsimp [a]; positivity
+  have small : a ≤ 1 := by
+    apply (div_le_iff₀ den).mpr
+    nlinarith [mul_le_mul_of_nonneg_right hη1 hK.le,s.property]
+  have le : Real.exp a-1  ≤  2*a := by
+    have b := Real.abs_exp_sub_one_le (x:=a) (by rwa [abs_of_nonneg nonneg])
+    exact (le_abs_self _).trans (by simpa [abs_of_nonneg nonneg] using b)
+  have cap : (s:ℝ)*a  ≤  η*K := by
+    dsimp [a]; rw [← mul_div_assoc, div_le_iff₀ den]
+    nlinarith [mul_nonneg (mul_nonneg hη hK.le) hK.le]
+  change (∫ n : ℕ, Real.exp ((n:ℝ)*a) ∂poissonMeasure s)  ≤  _
+  simp_rw [Real.exp_nat_mul]
+  rw [integral_power,Real.exp_le_exp]
+  nlinarith [mul_le_mul_of_nonneg_left le s.property]
+
+end CriticalSliced.PoissonBlock
+
+
+namespace CriticalSliced.Blocks
+/-- Squared inverse powers of the radii balance both the mass budget and
+the powered transport signal of a dyadic pair. -/
+noncomputable def shellMass (p : ℝ) (j : ℕ) : ℝ :=
+  (((2:ℝ)^(j+1))^p)⁻¹^2
+
+theorem shell_mass_budget (p : ℝ) (hp : 1≤p) (L : ℕ) :
+    (∑ i : Fin L, shellMass p i.val) ≤ 1 := by
+  have pt (j : ℕ) : shellMass p j ≤ (1/2:ℝ)^(j+1) := by
+    let r := (2:ℝ)^(j+1)
+    have hr : 1 ≤ r := one_le_pow₀ (by norm_num : (1:ℝ)≤2)
+    have rp : r ≤ r^p := by simpa only [Real.rpow_one] using Real.rpow_le_rpow_of_exponent_le hr hp
+    have big : 1 ≤ r^p := hr.trans rp
+    have pos : 0<r^p := by linarith
+    change (r^p)⁻¹^2 ≤ _
+    rw [inv_pow,one_div,inv_pow]
+    apply inv_anti₀ (by positivity)
+    change r ≤ (r^p)^2
+    nlinarith [mul_nonneg (sub_nonneg.mpr big) (le_of_lt pos)]
+  have series (n : ℕ) : (∑ j : Fin n, (1/2:ℝ)^(j.val+1)) + (1/2:ℝ)^n=1 := by
+    induction n with
+    | zero => simp
+    | succ n ih =>
+      rw [Fin.sum_univ_castSucc]
+      simp only [Fin.val_castSucc,Fin.val_last,pow_succ (1/2:ℝ) n]
+      linarith
+  exact (Finset.sum_le_sum (fun j _ => pt j.val)).trans (by linarith [series L,pow_nonneg (by norm_num : (0:ℝ)≤1/2) L])
+
+theorem shell_signal (N : ℕ) (hN : 0<N) (K p B : ℝ) (hK : 0≤K) (hB : 0≤B) (j : ℕ) :
+    amplitude K N (shellMass p j) * (B*(2:ℝ)^(j+1))^p =
+      B^p*Real.sqrt (K/(2*N))/16 := by
+  rw [Real.mul_rpow hB (by positivity)]
+  apply equal_block_signal hK (by exact_mod_cast hN) (by positivity)
+  unfold shellMass
+  field_simp
+
+theorem shell_moment (p B : ℝ) (hB : 0≤B) (j : ℕ) :
+    shellMass p j * (2*B*(2:ℝ)^(j+1))^(2*p)=(2*B)^(2*p) := by
+  let r := (2:ℝ)^(j+1)
+  have hr : 0<r := by dsimp [r]; positivity
+  change (r^p)⁻¹^2*(2*B*r)^(2*p)=_
+  rw [Real.mul_rpow (by positivity) hr.le, mul_comm (2:ℝ) p, Real.rpow_mul hr.le,
+    Real.rpow_two]
+  field_simp
+end CriticalSliced.Blocks
+
+
+namespace TranAtomicAxis
+open MeasureTheory OMA.S_arxiv_2610_12740 CriticalSliced.Blocks
+open scoped ENNReal
+/-- Explicit dyadic family. Every condition is now scalar and independent
+of the estimator. The second sample can have arbitrary size. -/
+theorem dyadic_minimax_lower {d : ℕ} (N M l : ℕ) (hN : 0<N) (hl : 16≤l)
+    (p b B : ℝ) (hp : 1≤p) (hB : 0 ≤ B) (v : Direction d)
+    (size : ∀ i : Fin (4^l), (8*l:ℝ)≤128*N*shellMass p i.val) :
+    let F := ∫⁻ θ, (ENNReal.ofReal |project θ (v:Point d)|)^p ∂directionLaw d
+    ((4^l:ℝ≥0∞)*ENNReal.ofReal ((2*B)^(2*p)))^(1/2:ℝ)*F ≤ ENNReal.ofReal b →
+    ENNReal.ofReal (3*(F.toReal*(B^p*Real.sqrt ((8*l:ℝ)/(2*N))/16))*(4^l)/(100*(8*l):ℝ))
+      ≤ minimaxRisk d N M p b := by
+  intro F moment
+  let R := fun i : Fin (4^l) => (2:ℝ)^(i.val+1)
+  let lo := fun i => B*R i
+  let hi := fun i => 2*B*R i
+  have R0 i : 0<R i := by dsimp [R]; positivity
+  have ord i : lo i ≤ hi i := by dsimp [lo,hi]; nlinarith [mul_nonneg hB (R0 i).le]
+  have gap i : hi i-lo i= B*R i := by dsimp [hi,lo]; ring
+  have sep i j (h : i<j) : hi i ≤ lo j := by
+    have steps : i.val+1+1 ≤ j.val+1 := by omega
+    have power := pow_le_pow_right₀ (by norm_num : (1:ℝ)≤2) steps
+    calc
+      hi i = B*((2:ℝ)^(i.val+1+1)) := by dsimp [hi,R]; rw [pow_succ]; ring
+      _ ≤ _ := mul_le_mul_of_nonneg_left power hB
+  apply separated_minimax_lower N M l hN hl p b _ hp (by positivity) v lo hi
+    (fun i => shellMass p i.val) (fun i => by unfold shellMass; positivity)
+    (shell_mass_budget p hp _) size (fun i => mul_nonneg hB (R0 i).le) ord sep
+  · intro i; rw [gap]
+    exact shell_signal N hN _ p B (by positivity) hB i.val
+  · have term (i : Fin (4^l)) : ENNReal.ofReal (shellMass p i.val)*(ENNReal.ofReal (hi i))^(2*p) =
+        ENNReal.ofReal ((2*B)^(2*p)) := by
+      rw [ENNReal.ofReal_rpow_of_nonneg (show 0≤hi i by dsimp [hi]; positivity) (by positivity),
+        ← ENNReal.ofReal_mul (show 0 ≤ shellMass p i.val by unfold shellMass; positivity)]
+      exact congrArg ENNReal.ofReal (shell_moment p B hB i.val)
+    simp only [term,Finset.sum_const,Finset.card_univ,Fintype.card_fin,nsmul_eq_mul,Nat.cast_pow,Nat.cast_ofNat]
+    exact moment
+end TranAtomicAxis
+
+
+namespace CriticalSliced.PoissonBlock
+open MeasureTheory ProbabilityTheory
+open scoped NNReal ENNReal
+/-- Second centered moment of the total Poisson count in the exact form
+needed for the data-dependent cutoff. -/
+theorem poisson_centered_second (s : ℝ≥0) :
+    (∫⁻ n : ℕ, ENNReal.ofReal (((n:ℝ)-s)^2) ∂poissonMeasure s)=ENNReal.ofReal s := by
+  let w := fun n : ℕ => Real.exp (-(s:ℝ))*(s:ℝ)^n/n.factorial
+  have w0 n : 0≤w n := by dsimp [w]; positivity
+  have base : HasSum w 1 := hasSum_one_poissonMeasure s
+  have recur (n : ℕ) : (n+1:ℝ)*w (n+1)=s*w n := by
+    dsimp [w]; rw [Nat.factorial_succ,pow_succ]; push_cast
+    field_simp
+  have first : HasSum (fun n : ℕ => (n:ℝ)*w n) (s:ℝ) := by
+    rw [← hasSum_nat_add_iff' 1]
+    simp only [Finset.sum_range_one,Nat.cast_zero,zero_mul,sub_zero,Nat.cast_add,Nat.cast_one,recur]
+    simpa using base.mul_left (s:ℝ)
+  have second : HasSum (fun n : ℕ => ((n:ℝ)*((n:ℝ)-1))*w n) ((s:ℝ)^2) := by
+    rw [← hasSum_nat_add_iff' 1]
+    simp only [Finset.sum_range_one,Nat.cast_zero,zero_mul,sub_zero,Nat.cast_add,Nat.cast_one,add_sub_cancel_right]
+    convert! first.mul_left (s:ℝ) using 1 <;> try rfl
+    · funext n
+      calc
+        _ = (n:ℝ)*((n+1)*w (n+1)) := by ring
+        _ = _ := by rw [recur]; ring
+    · ring
+  have centered : HasSum (fun n : ℕ => (((n:ℝ)-s)^2)*w n) (s:ℝ) := by
+    convert! ((second.add first).sub (first.mul_left (2*(s:ℝ)))).add (base.mul_left ((s:ℝ)^2)) using 1 <;> try rfl
+    · funext n; ring
+    · ring
+  rw [lintegral_countable' _]
+  simp only [poissonMeasure_singleton,← ENNReal.ofReal_mul (sq_nonneg _)]
+  change (∑' n : ℕ, ENNReal.ofReal ((((n:ℝ)-s)^2)*w n))=_
+  rw [← ENNReal.ofReal_tsum_of_nonneg (fun n => mul_nonneg (sq_nonneg _) (w0 n)) centered.summable,
+    centered.tsum_eq]
+/-- The observed total count can replace its expected value in the
+reciprocal cutoff with uniformly bounded mean square error. -/
+theorem poisson_sqrt_cutoff (s : ℝ≥0) {K : ℝ} (hK : 0 < K) :
+    (∫⁻ n : ℕ, ENNReal.ofReal ((Real.sqrt ((n:ℝ)+K)-Real.sqrt ((s:ℝ)+K))^2)
+      ∂poissonMeasure s) ≤ ENNReal.ofReal ((s:ℝ)/((s:ℝ)+K)) :=
+  cutoff_mean_square (poissonMeasure s) (fun n => (n:ℝ)) (fun n => Nat.cast_nonneg n)
+    s.property hK (poisson_centered_second s)
+end CriticalSliced.PoissonBlock
