@@ -1,0 +1,1766 @@
+import OMAStatements.S_arxiv_2610_12740
+import Mathlib.Probability.Distributions.Poisson.Basic
+import Mathlib.MeasureTheory.Integral.Prod
+import Mathlib.Tactic.LinearCombination
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Ring
+import Mathlib.Analysis.SpecialFunctions.Exponential
+import Mathlib.Tactic.Positivity
+import Mathlib.Topology.Algebra.InfiniteSum.Order
+import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
+import Mathlib.Analysis.SpecialFunctions.Pow.Integral
+import Mathlib.MeasureTheory.Integral.MeanInequalities
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.FunProp
+import Mathlib.MeasureTheory.Measure.Real
+import Mathlib.Probability.CDF
+import Mathlib.MeasureTheory.Measure.Lebesgue.Basic
+import Mathlib.MeasureTheory.Constructions.BorelSpace.Order
+import Mathlib.Algebra.Group.ForwardDiff
+import Mathlib.Algebra.Ring.Commute
+import Mathlib.Algebra.Ring.Parity
+import Mathlib.Data.Real.Basic
+import Mathlib.Algebra.BigOperators.Field
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Algebra.BigOperators.Intervals
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+import Mathlib.Algebra.Order.Field.Basic
+import Mathlib.Data.Nat.Choose.Central
+import Mathlib.Algebra.BigOperators.Group.Finset.Sigma
+import Mathlib.Data.Fintype.Prod
+
+/-!
+# Intermediate theorems on critical sliced Wasserstein risk
+
+Hengzhi He with Codex. Working Lean formalization of the mathematical note
+under `manuscripts/arxiv-2610.12740.pdf` on the fork's `notes/arxiv-2610.12740` branch.
+The declarations below are intermediate results for the full conjecture.
+Checked with Lean 4.33.1 and the formal-conjectures project at
+9097e2f90e66d2f6244209cb1c07f7120d17ec53.
+-/
+
+section
+
+/-!
+Two-point testing lower bound for Tran's actual powered sliced Wasserstein
+minimax risk. This is the testing step: a construction yielding sufficiently
+indistinguishable statistical experiments is still needed for a rate.
+-/
+
+namespace OMA.S_arxiv_2610_12740
+
+open MeasureTheory
+open scoped ENNReal
+
+/-- A measurable event on which the absolute error exceeds a threshold
+makes a quantitative contribution to expected absolute error. -/
+theorem errorOnEvent {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
+    {T : Ω → ℝ} {a δ : ℝ} {E : Set Ω} (hE : MeasurableSet E)
+    (h : ∀ z ∈ E, δ ≤ |T z - a|) :
+    ENNReal.ofReal δ * P E ≤ ∫⁻ z, ENNReal.ofReal |T z - a| ∂P := by
+  rw [← lintegral_indicator_const hE]
+  apply lintegral_mono
+  intro z
+  by_cases hz : z ∈ E
+  · simpa [Set.indicator_of_mem hz] using ENNReal.ofReal_le_ofReal (h z hz)
+  · simp [Set.indicator_of_notMem hz]
+
+/-- Converting any test lower bound to a two-point absolute-loss lower bound.
+The estimator can be any measurable real-valued function. -/
+theorem twoPointAbsoluteLoss {Ω : Type*} [MeasurableSpace Ω] (P Q : Measure Ω)
+    {a b δ : ℝ} (hg : 2 * δ ≤ b - a) {e : ℝ≥0∞}
+    (he : ∀ E : Set Ω, MeasurableSet E → e ≤ max (P E) (Q Eᶜ))
+    (T : Ω → ℝ) (hT : Measurable T) :
+    ENNReal.ofReal δ * e ≤ max (∫⁻ z, ENNReal.ofReal |T z - a| ∂P)
+      (∫⁻ z, ENNReal.ofReal |T z - b| ∂Q) := by
+  let E := {z | (a+b)/2 ≤ T z}
+  have hE : MeasurableSet E := measurableSet_le measurable_const hT
+  have h₀ := errorOnEvent P (T := T) (a := a) (δ := δ) hE (by
+    intro z hz
+    change (a+b)/2 ≤ T z at hz
+    exact le_trans (by linarith : δ ≤ T z - a) (le_abs_self _))
+  have h₁ := errorOnEvent Q (T := T) (a := b) (δ := δ) hE.compl (by
+    intro z hz
+    change ¬ (a+b)/2 ≤ T z at hz
+    exact le_trans (by linarith [lt_of_not_ge hz] : δ ≤ -(T z - b)) (neg_le_abs _))
+  rcases le_total (P E) (Q Eᶜ) with hlo | hhi
+  · have hh := he E hE
+    rw [max_eq_right hlo] at hh
+    exact (mul_le_mul_of_nonneg_left hh zero_le).trans (h₁.trans (le_max_right _ _))
+  · have hh := he E hE
+    rw [max_eq_left hhi] at hh
+    exact (mul_le_mul_of_nonneg_left hh zero_le).trans (h₀.trans (le_max_left _ _))
+
+private theorem errorOnEventWithException {δ : ℝ} {Ω : Type*} [MeasurableSpace Ω] (L : Measure Ω) (F B : Set Ω)
+      (hF : MeasurableSet F) (hB : MeasurableSet B) (f : Ω → ℝ)
+      (h : ∀ z ∈ F ∩ Bᶜ, δ ≤ |f z|) :
+      ENNReal.ofReal δ * L F ≤
+        (∫⁻ z, ENNReal.ofReal |f z| ∂L) + ENNReal.ofReal δ * L B := by
+    have hf : L F ≤ L (F ∩ Bᶜ) + L B := by
+      apply le_trans (measure_mono (show F ⊆ (F ∩ Bᶜ) ∪ B by intro z hz; by_cases hb : z ∈ B; exact Or.inr hb; exact Or.inl ⟨hz,hb⟩))
+      exact measure_union_le _ _
+    have hi := errorOnEvent L (T := f) (a := 0) (δ := δ) (hF.inter hB.compl)
+      (by simpa using h)
+    have hi' : ENNReal.ofReal δ * L (F ∩ Bᶜ) ≤ ∫⁻ z, ENNReal.ofReal |f z| ∂L := by simpa using hi
+    calc
+      _ ≤ ENNReal.ofReal δ * (L (F ∩ Bᶜ) + L B) := mul_le_mul_of_nonneg_left hf zero_le
+      _ = _ := mul_add _ _ _
+      _ ≤ _ := add_le_add hi' le_rfl
+
+/-- With random target values this is the testing step of the two-fuzzy-priors
+method. The testing event is measurable in the data alone. The extra terms
+are the probabilities under the two joint laws that the target fails to lie
+on its respective side of the separation interval. -/
+theorem fuzzyAbsoluteLossLower {Ω₀ Ω₁ Y : Type*}
+    [MeasurableSpace Ω₀] [MeasurableSpace Ω₁] [MeasurableSpace Y]
+    (P : Measure Ω₀) (Q : Measure Ω₁)
+    (X₀ : Ω₀ → Y) (X₁ : Ω₁ → Y) (hX₀ : Measurable X₀) (hX₁ : Measurable X₁)
+    (θ₀ : Ω₀ → ℝ) (θ₁ : Ω₁ → ℝ) (hθ₀ : Measurable θ₀) (hθ₁ : Measurable θ₁)
+    (T : Y → ℝ) (hT : Measurable T) {a b δ : ℝ} (hab : 2 * δ ≤ b - a)
+    {e : ℝ≥0∞} (he : ∀ A : Set Y, MeasurableSet A →
+      e ≤ P (X₀ ⁻¹' A) + Q (X₁ ⁻¹' Aᶜ)) :
+    ENNReal.ofReal δ * e ≤
+      ((∫⁻ z, ENNReal.ofReal |T (X₀ z) - θ₀ z| ∂P) + ENNReal.ofReal δ * P {z | a < θ₀ z}) +
+      ((∫⁻ z, ENNReal.ofReal |T (X₁ z) - θ₁ z| ∂Q) + ENNReal.ofReal δ * Q {z | θ₁ z < b}) := by
+  let A := {z | (a+b)/2 ≤ T z}
+  have hA : MeasurableSet A := measurableSet_le measurable_const hT
+  have h₀ := errorOnEventWithException (δ := δ) (Ω := Ω₀) P (X₀ ⁻¹' A) {z | a < θ₀ z} (hX₀ hA) (measurableSet_lt measurable_const hθ₀)
+      (fun z ↦ T (X₀ z) - θ₀ z) (by
+        intro z hz
+        have ha : (a+b)/2 ≤ T (X₀ z) := hz.1
+        have hb : ¬ a < θ₀ z := hz.2
+        exact le_trans (by linarith [le_of_not_gt hb] : δ ≤ T (X₀ z) - θ₀ z) (le_abs_self _))
+  have h₁ := errorOnEventWithException (δ := δ) (Ω := Ω₁) Q (X₁ ⁻¹' Aᶜ) {z | θ₁ z < b} (hX₁ hA.compl) (measurableSet_lt hθ₁ measurable_const)
+      (fun z ↦ T (X₁ z) - θ₁ z) (by
+        intro z hz
+        have ha : ¬ (a+b)/2 ≤ T (X₁ z) := hz.1
+        have hb : ¬ θ₁ z < b := hz.2
+        exact le_trans (by linarith [lt_of_not_ge ha, le_of_not_gt hb] : δ ≤ -(T (X₁ z) - θ₁ z)) (neg_le_abs _))
+  calc
+    _ ≤ ENNReal.ofReal δ * (P (X₀ ⁻¹' A) + Q (X₁ ⁻¹' Aᶜ)) := mul_le_mul_of_nonneg_left (he A hA) zero_le
+    _ = _ := mul_add _ _ _
+    _ ≤ _ := add_le_add h₀ h₁
+
+
+/-- Apply the two-point test directly to the original minimax functional, for
+four specified admissible input laws and arbitrary (unequal) sample sizes. -/
+theorem minimaxRisk_ge_of_testing (d n m : ℕ) (p b : ℝ)
+    (μ₀ ν₀ μ₁ ν₁ : ProbabilityMeasure (Point d))
+    (hμ₀ : criticalMoment p μ₀ ≤ ENNReal.ofReal b)
+    (hν₀ : criticalMoment p ν₀ ≤ ENNReal.ofReal b)
+    (hμ₁ : criticalMoment p μ₁ ≤ ENNReal.ofReal b)
+    (hν₁ : criticalMoment p ν₁ ≤ ENNReal.ofReal b)
+    {δ : ℝ} (hg : 2 * δ ≤ (slicedPower p μ₁ ν₁).toReal - (slicedPower p μ₀ ν₀).toReal)
+    {e : ℝ≥0∞} (he : ∀ E : Set (Sample d n m), MeasurableSet E →
+      e ≤ max ((sampleLaw n m μ₀ ν₀) E) ((sampleLaw n m μ₁ ν₁) Eᶜ)) :
+    ENNReal.ofReal δ * e ≤ minimaxRisk d n m p b := by
+  unfold minimaxRisk
+  apply le_iInf
+  intro T
+  have h := twoPointAbsoluteLoss (sampleLaw n m μ₀ ν₀) (sampleLaw n m μ₁ ν₁)
+    hg he T.val T.property
+  apply h.trans
+  apply max_le
+  · apply le_iSup_of_le ⟨μ₀,hμ₀⟩
+    exact le_iSup_of_le ⟨ν₀,hν₀⟩ le_rfl
+  · apply le_iSup_of_le ⟨μ₁,hμ₁⟩
+    exact le_iSup_of_le ⟨ν₁,hν₁⟩ le_rfl
+
+
+end OMA.S_arxiv_2610_12740
+
+end
+
+section
+
+/-!
+Poisson identities for the critical Wasserstein proof. The second moment
+is taken under the actual product of two balanced Poisson count laws.
+-/
+
+open MeasureTheory ProbabilityTheory
+open scoped NNReal
+
+namespace CriticalSliced.PoissonBlock
+
+theorem integral_power (r : ℝ≥0) (x : ℝ) :
+    ∫ n : ℕ, x ^ n ∂poissonMeasure r = Real.exp ((r : ℝ) * (x - 1)) := by
+  rw [integral_poissonMeasure]
+  calc
+    _ = ∑' n : ℕ, Real.exp (-(r : ℝ)) * (((r : ℝ) * x)^n / n.factorial) := by
+      congr 1
+      funext n
+      simp only [smul_eq_mul, mul_pow]
+      ring
+    _ = Real.exp (-(r : ℝ)) * Real.exp ((r : ℝ) * x) := by
+      rw [tsum_mul_left, (NormedSpace.expSeries_div_hasSum_exp ((r : ℝ) * x)).tsum_eq,
+        ← Real.exp_eq_exp_ℝ]
+    _ = _ := by rw [← Real.exp_add]; congr 1; ring
+
+/-- The mass ratio for balanced Poisson means r,r perturbed to r(1+u),r(1-u). -/
+def likelihood (u : ℝ) (z : ℕ × ℕ) : ℝ := (1+u)^z.1 * (1-u)^z.2
+
+theorem likelihood_mass (r rp rm : ℝ≥0) (u : ℝ) (i j : ℕ)
+    (hp : (rp : ℝ) = (r : ℝ)*(1+u)) (hm : (rm : ℝ) = (r : ℝ)*(1-u)) :
+    (poissonMeasure rp).real {i} * (poissonMeasure rm).real {j} =
+      (poissonMeasure r).real {i} * (poissonMeasure r).real {j} * likelihood u (i,j) := by
+  simp only [poissonMeasure_real_singleton, likelihood, hp, hm, mul_pow]
+  have h : Real.exp (-((r:ℝ)*(1+u))) * Real.exp (-((r:ℝ)*(1-u))) =
+      Real.exp (-(r:ℝ)) * Real.exp (-(r:ℝ)) := by
+    rw [← Real.exp_add, ← Real.exp_add]; congr 1; ring
+  linear_combination ((r:ℝ)^i * (1+u)^i * (r:ℝ)^j * (1-u)^j /
+    ((i.factorial:ℝ) * j.factorial)) * h
+
+theorem likelihood_inner (r : ℝ≥0) (u v : ℝ) :
+    ∫ z, likelihood u z * likelihood v z ∂(poissonMeasure r).prod (poissonMeasure r) =
+      Real.exp (2 * (r:ℝ) * u * v) := by
+  calc
+    _ = ∫ z : ℕ × ℕ, (((1+u)*(1+v))^z.1) * (((1-u)*(1-v))^z.2)
+        ∂(poissonMeasure r).prod (poissonMeasure r) := by
+      apply integral_congr_ae
+      filter_upwards with z
+      simp only [likelihood, mul_pow]; ring
+    _ = _ := by
+      rw [integral_prod_mul, integral_power, integral_power, ← Real.exp_add]
+      congr 1; ring
+
+/-- Complex Poisson generating function, including the frequencies used in
+the positive-part estimator. -/
+theorem integral_power_complex (r : ℝ≥0) (z : ℂ) :
+    ∫ n : ℕ, z ^ n ∂poissonMeasure r = Complex.exp ((r : ℂ) * (z - 1)) := by
+  rw [integral_poissonMeasure]
+  calc
+    _ = ∑' n : ℕ, (Real.exp (-(r : ℝ)) : ℂ) * (((r : ℂ) * z)^n / n.factorial) := by
+      congr 1
+      funext n
+      rw [Complex.real_smul]
+      push_cast
+      rw [mul_pow]
+      ring
+    _ = (Real.exp (-(r : ℝ)) : ℂ) * Complex.exp ((r : ℂ) * z) := by
+      rw [tsum_mul_left, (NormedSpace.expSeries_div_hasSum_exp ((r : ℂ) * z)).tsum_eq,
+        ← Complex.exp_eq_exp_ℂ]
+    _ = _ := by
+      rw [Complex.ofReal_exp, ← Complex.exp_add]
+      push_cast
+      congr 1
+      ring
+
+theorem fourier_unbiased (r s : ℝ≥0) (t : ℝ) :
+    ∫ z : ℕ × ℕ, (1 + Complex.I * (t : ℂ))^z.1 *
+      (1 - Complex.I * (t : ℂ))^z.2 ∂(poissonMeasure r).prod (poissonMeasure s) =
+      Complex.exp (Complex.I * t * ((r : ℂ) - (s : ℂ))) := by
+  rw [integral_prod_mul, integral_power_complex, integral_power_complex, ← Complex.exp_add]
+  congr 1
+  ring
+
+end CriticalSliced.PoissonBlock
+
+end
+
+section
+
+open MeasureTheory ProbabilityTheory
+open scoped NNReal
+
+namespace CriticalSliced.PoissonBlock
+
+/-- Exact uncentered second moment of the unbiased Poisson Fourier estimator. -/
+theorem fourier_second_moment (r s : ℝ≥0) (t : ℝ) :
+    (∫ z : ℕ × ℕ, Complex.normSq ((1 + Complex.I * (t : ℂ))^z.1 *
+      (1 - Complex.I * (t : ℂ))^z.2) ∂(poissonMeasure r).prod (poissonMeasure s)) =
+      Real.exp (((r : ℝ) + s) * t^2) := by
+  have hplus : Complex.normSq (1 + Complex.I * (t : ℂ)) = 1+t^2 := by
+    simp [Complex.normSq_apply, pow_two]
+  have hminus : Complex.normSq (1 - Complex.I * (t : ℂ)) = 1+t^2 := by
+    simp [Complex.normSq_apply, pow_two]
+  simp only [map_mul, map_pow, hplus, hminus]
+  rw [integral_prod_mul, integral_power, integral_power, ← Real.exp_add]
+  congr 1
+  ring
+
+end CriticalSliced.PoissonBlock
+
+end
+
+section
+
+/-!
+Moment cancellation in the exponential kernel used in the Poisson block
+lower bound. The signed weights may be the difference of two discrete priors.
+-/
+
+namespace CriticalSliced.PoissonBlock
+
+theorem expKernel_series {ι : Type*} (s : Finset ι) (w u : ι → ℝ) (h : ℝ) :
+    HasSum (fun n : ℕ => h^n / n.factorial * (∑ i ∈ s, w i * u i ^ n)^2)
+      (∑ i ∈ s, ∑ j ∈ s, w i * w j * Real.exp (h*u i*u j)) := by
+  have term (i j : ι) :
+      HasSum (fun n : ℕ => (w i * w j) * ((h*u i*u j)^n / n.factorial))
+        (w i * w j * Real.exp (h*u i*u j)) := by
+    rw [Real.exp_eq_exp_ℝ]
+    exact (NormedSpace.expSeries_div_hasSum_exp (h*u i*u j : ℝ)).mul_left (w i*w j)
+  let coeff (i j : ι) (n : ℕ) : ℝ := (w i*w j) * ((h*u i*u j)^n / n.factorial)
+  let total (i j : ι) : ℝ := w i*w j*Real.exp (h*u i*u j)
+  have row (i : ι) : HasSum (fun n => ∑ j ∈ s, coeff i j n) (∑ j ∈ s, total i j) :=
+    hasSum_sum (f := coeff i) (a := total i) (s := s) (fun j _ => term i j)
+  have both : HasSum (fun n => ∑ i ∈ s, ∑ j ∈ s, coeff i j n)
+      (∑ i ∈ s, ∑ j ∈ s, total i j) :=
+    hasSum_sum (f := fun i n => ∑ j ∈ s, coeff i j n)
+      (a := fun i => ∑ j ∈ s, total i j) (s := s) (fun i _ => row i)
+  apply both.congr_fun
+  intro n
+  dsimp only [coeff]
+  simp only [pow_two, Finset.sum_mul, Finset.mul_sum, mul_pow]
+  apply Finset.sum_congr rfl
+  intro i hi
+  apply Finset.sum_congr rfl
+  intro j hj
+  ring
+
+theorem expKernel_matching_moments {ι : Type*} (s : Finset ι) (w u : ι → ℝ)
+    (h : ℝ) (K : ℕ) (matched : ∀ n ≤ K, ∑ i ∈ s, w i * u i ^ n = 0) :
+    (∑ i ∈ s, ∑ j ∈ s, w i * w j * Real.exp (h*u i*u j)) =
+      ∑' n : ℕ, if K < n then h^n / n.factorial * (∑ i ∈ s, w i * u i ^ n)^2
+        else 0 := by
+  rw [← (expKernel_series s w u h).tsum_eq]
+  congr 1
+  funext n
+  by_cases H : K < n
+  · simp [H]
+  · simp [H, matched n (Nat.le_of_not_gt H)]
+
+/-- Exponential tilting of the tail of the kernel expansion. Taking a fixed
+z>1 and h proportional to K/64 gives exponentially small indistinguishability. -/
+theorem expKernel_tilt_bound {ι : Type*} (s : Finset ι) (w u : ι → ℝ)
+    {h z : ℝ} (hh : 0 ≤ h) (hz : 1 ≤ z) (K : ℕ)
+    (matched : ∀ n ≤ K, ∑ i ∈ s, w i * u i ^ n = 0)
+    (bounded : ∀ n, |∑ i ∈ s, w i * u i ^ n| ≤ 2) :
+    z^K * (∑ i ∈ s, ∑ j ∈ s, w i*w j*Real.exp (h*u i*u j)) ≤
+      4 * Real.exp (z*h) := by
+  have lhs := (expKernel_series s w u h).mul_left (z^K)
+  have rhs := (NormedSpace.expSeries_div_hasSum_exp (z*h)).mul_left (4 : ℝ)
+  rw [← Real.exp_eq_exp_ℝ] at rhs
+  apply hasSum_le _ lhs rhs
+  intro n
+  have hz0 : 0 ≤ z := le_trans zero_le_one hz
+  by_cases hn : n ≤ K
+  · simp [matched n hn]
+    positivity
+  · have hpow := pow_le_pow_right₀ hz (Nat.le_of_not_ge hn)
+    have habs := abs_le.mp (bounded n)
+    have hsquare : (∑ i ∈ s, w i*u i^n)^2 ≤ (4:ℝ) := by
+      nlinarith [mul_nonneg (sub_nonneg.mpr habs.2) (show 0 ≤ (∑ i ∈ s, w i*u i^n) + 2 by linarith [habs.1])]
+    have hmul := mul_le_mul hpow hsquare (sq_nonneg _) (pow_nonneg hz0 n)
+    calc
+      _ = (z^K * (∑ i ∈ s, w i * u i^n)^2) * (h^n / n.factorial) := by ring
+      _ ≤ (z^n * 4) * (h^n / n.factorial) := mul_le_mul_of_nonneg_right hmul (by positivity)
+      _ = _ := by rw [mul_pow]; ring
+
+end CriticalSliced.PoissonBlock
+
+end
+
+section
+
+open MeasureTheory ProbabilityTheory
+open scoped NNReal
+
+namespace CriticalSliced.PoissonBlock
+
+private theorem power_integrable (r : ℝ≥0) (x : ℝ) :
+    Integrable (fun n : ℕ => x^n) (poissonMeasure r) := by
+  rw [integrable_poissonMeasure_iff]
+  have hs := ((NormedSpace.expSeries_div_hasSum_exp ((r:ℝ)*|x|)).mul_left
+    (Real.exp (-(r:ℝ)))).summable
+  apply hs.congr
+  intro n
+  simp only [Real.norm_eq_abs, abs_pow, mul_pow]
+  ring
+
+private theorem cross_integrable (r : ℝ≥0) (u v : ℝ) :
+    Integrable (fun z => likelihood u z * likelihood v z)
+      ((poissonMeasure r).prod (poissonMeasure r)) := by
+  apply ((power_integrable r ((1+u)*(1+v))).mul_prod
+    (power_integrable r ((1-u)*(1-v)))).congr
+  filter_upwards with z
+  simp [likelihood, mul_pow]
+  ring
+
+/-- Squared L² discrepancy of a signed finite Poisson mixture, before moment matching. -/
+theorem mixture_square {ι : Type*} (s : Finset ι) (w u : ι → ℝ) (r : ℝ≥0) :
+    (∫ z, (∑ i ∈ s, w i * likelihood (u i) z)^2
+      ∂(poissonMeasure r).prod (poissonMeasure r)) =
+      ∑ i ∈ s, ∑ j ∈ s, w i*w j * Real.exp (2*(r:ℝ)*u i*u j) := by
+  let F (i j : ι) (z : ℕ × ℕ) := (w i*w j) * (likelihood (u i) z * likelihood (u j) z)
+  have hF i j : Integrable (F i j) ((poissonMeasure r).prod (poissonMeasure r)) :=
+    (cross_integrable r (u i) (u j)).const_mul _
+  calc
+    _ = ∫ z, ∑ i ∈ s, ∑ j ∈ s, F i j z ∂(poissonMeasure r).prod (poissonMeasure r) := by
+      apply integral_congr_ae
+      filter_upwards with z
+      simp only [pow_two, Finset.sum_mul, Finset.mul_sum, F]
+      apply Finset.sum_congr rfl; intro i hi
+      apply Finset.sum_congr rfl; intro j hj
+      ring
+    _ = _ := by
+      rw [integral_finsetSum s (fun i _ => integrable_finsetSum s (fun j _ => hF i j))]
+      apply Finset.sum_congr rfl; intro i hi
+      rw [integral_finsetSum s (fun j _ => hF i j)]
+      apply Finset.sum_congr rfl; intro j hj
+      simp only [F, integral_const_mul, likelihood_inner]
+
+/-- Uniform exponentially tilted L² bound for two finite priors on [-1,1]
+whose signed difference w has total variation mass at most 2 and matches
+moments through order K. The count law is the balanced Poisson pair. -/
+theorem matchedMixture_L2_bound {ι : Type*} (s : Finset ι) (w u : ι → ℝ)
+    (r : ℝ≥0) (K : ℕ) (z : ℝ) (hz : 1 ≤ z)
+    (hU : ∀ i ∈ s, |u i| ≤ 1) (hW : ∑ i ∈ s, |w i| ≤ 2)
+    (matched : ∀ n ≤ K, ∑ i ∈ s, w i * u i^n = 0) :
+    z^K * (∫ a, (∑ i ∈ s, w i * likelihood (u i) a)^2
+      ∂(poissonMeasure r).prod (poissonMeasure r)) ≤ 4 * Real.exp (z*(2*(r:ℝ))) := by
+  rw [mixture_square]
+  apply expKernel_tilt_bound s w u (by positivity) hz K matched
+  intro n
+  apply le_trans (Finset.abs_sum_le_sum_abs _ _)
+  apply le_trans _ hW
+  apply Finset.sum_le_sum
+  intro i hi
+  rw [abs_mul, abs_pow]
+  exact mul_le_of_le_one_right (abs_nonneg _) (pow_le_one₀ (abs_nonneg _) (hU i hi))
+
+/-- In a populated block the perturbation amplitude shrinks with the baseline
+mean. Its square enters the exponential rate while the priors stay on [-1,1]. -/
+theorem scaledMixture_L2_bound {ι : Type*} (s : Finset ι) (w u : ι → ℝ)
+    (r : ℝ≥0) (a : ℝ) (K : ℕ) {z : ℝ} (hz : 1 ≤ z)
+    (hU : ∀ i ∈ s, |u i| ≤ 1) (hW : ∑ i ∈ s, |w i| ≤ 2)
+    (matched : ∀ n ≤ K, ∑ i ∈ s, w i * u i^n = 0) :
+    z^K * (∫ b, (∑ i ∈ s, w i * likelihood (a*u i) b)^2
+      ∂(poissonMeasure r).prod (poissonMeasure r)) ≤ 4*Real.exp (z*(2*(r:ℝ)*a^2)) := by
+  rw [mixture_square s w (fun i => a*u i)]
+  have exponent i j : 2*(r:ℝ)*(a*u i)*(a*u j) = (2*(r:ℝ)*a^2)*u i*u j := by ring
+  simp only [exponent]
+  apply expKernel_tilt_bound s w u (by positivity) hz K matched
+  intro n
+  apply le_trans (Finset.abs_sum_le_sum_abs _ _)
+  apply le_trans _ hW
+  apply Finset.sum_le_sum
+  intro i hi
+  rw [abs_mul, abs_pow]
+  exact mul_le_of_le_one_right (abs_nonneg _) (pow_le_one₀ (abs_nonneg _) (hU i hi))
+
+/-- Exponential indistinguishability at the block calibration 2 r a² = K/64. -/
+theorem criticalBlock_L2_bound {ι : Type*} (s : Finset ι) (w u : ι → ℝ)
+    (r : ℝ≥0) (a : ℝ) (K : ℕ) (hscale : 2*(r:ℝ)*a^2 = (K:ℝ)/64)
+    (hU : ∀ i ∈ s, |u i| ≤ 1) (hW : ∑ i ∈ s, |w i| ≤ 2)
+    (matched : ∀ n ≤ K, ∑ i ∈ s, w i * u i^n = 0) :
+    (∫ b, (∑ i ∈ s, w i * likelihood (a*u i) b)^2
+      ∂(poissonMeasure r).prod (poissonMeasure r)) ≤
+      4 * (Real.exp (1/8) / 8)^K := by
+  have h := scaledMixture_L2_bound s w u r a K (z := 8) (by norm_num) hU hW matched
+  rw [hscale, show (8:ℝ)*((K:ℝ)/64) = (K:ℝ)*(1/8) by ring, Real.exp_nat_mul] at h
+  rw [div_pow, ← mul_div_assoc, le_div_iff₀ (by positivity)]
+  simpa [mul_comm] using h
+
+end CriticalSliced.PoissonBlock
+
+end
+
+section
+
+/-! A critical tail integral for the upper bound of the powered sliced Wasserstein
+minimax problem (arXiv:2610.12740). The logarithm comes from integrating dt/t,
+and the second factor is the actual 2p-th moment of the observation under μ. -/
+
+open MeasureTheory Set
+open scoped ENNReal Interval
+
+namespace TranCritical
+
+private theorem inverseWindow (a b : ℝ) (ha : 0 < a) (hab : a ≤ b) :
+    (∫⁻ t in Ioc a b, ENNReal.ofReal t⁻¹) = ENNReal.ofReal (Real.log (b / a)) := by
+  have hb := ha.trans_le hab
+  have hi : IntervalIntegrable (fun t : ℝ => t⁻¹) volume a b :=
+    intervalIntegrable_inv_iff.mpr (Or.inr (notMem_uIcc_of_lt ha hb))
+  have hi' := (intervalIntegrable_iff_integrableOn_Ioc_of_le hab).mp hi
+  have hn : 0 ≤ᵐ[volume.restrict (Ioc a b)] (fun t : ℝ => t⁻¹) := by
+    filter_upwards [ae_restrict_mem measurableSet_Ioc] with t ht
+    exact inv_nonneg.mpr (ha.trans ht.1).le
+  rw [← ofReal_integral_eq_lintegral_ofReal hi' hn,
+    ← intervalIntegral.integral_of_le hab, integral_inv_of_pos ha hb]
+
+/-- The sharp square-root logarithmic window estimate for any nonnegative
+random variable on any measure space. Neither bounded support nor a density
+is required, and infinite moments are interpreted in the extended nonnegative reals. -/
+theorem criticalTail {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    {X : Ω → ℝ} (hX : AEMeasurable X μ) (hX0 : 0 ≤ᵐ[μ] X)
+    {p a b : ℝ} (hp : 0 < p) (ha : 0 < a) (hab : a ≤ b) :
+    (∫⁻ t in Ioc a b, ENNReal.ofReal (t ^ (p - 1)) *
+      (μ {ω | t < X ω}) ^ (1 / 2 : ℝ)) ≤
+      (ENNReal.ofReal (Real.log (b / a))) ^ (1 / 2 : ℝ) *
+      ((∫⁻ ω, ENNReal.ofReal ((X ω) ^ (2 * p)) ∂μ) /
+        ENNReal.ofReal (2 * p)) ^ (1 / 2 : ℝ) := by
+  let T : ℝ → ℝ≥0∞ := fun t => μ {ω | t < X ω}
+  let w : ℝ → ℝ≥0∞ := fun t => T t * ENNReal.ofReal (t ^ (2 * p - 1))
+  have hT : Antitone T := fun _ _ h => measure_mono fun _ hz => lt_of_le_of_lt h hz
+  have hw : Measurable w := hT.measurable.mul (by fun_prop)
+  let u : ℝ → ℝ≥0∞ := fun t => (ENNReal.ofReal t⁻¹) ^ (1 / 2 : ℝ)
+  let v : ℝ → ℝ≥0∞ := fun t => (w t) ^ (1 / 2 : ℝ)
+  have hCS := ENNReal.lintegral_mul_le_Lp_mul_Lq (volume.restrict (Ioc a b))
+    Real.HolderConjugate.two_two (f := u) (g := v)
+    (by dsimp [u]; fun_prop) (hw.pow_const _).aemeasurable
+  have halfsq (x : ℝ≥0∞) : (x ^ (1 / 2 : ℝ)) ^ (2 : ℝ) = x := by
+    rw [← ENNReal.rpow_mul]; norm_num
+  simp only [Pi.mul_apply, u, v, halfsq] at hCS
+  rw [inverseWindow a b ha hab] at hCS
+  have hpoint : (fun t : ℝ => ENNReal.ofReal (t ^ (p - 1)) * (T t) ^ (1 / 2 : ℝ))
+      =ᵐ[volume.restrict (Ioc a b)] fun t =>
+      (ENNReal.ofReal t⁻¹) ^ (1 / 2 : ℝ) * (w t) ^ (1 / 2 : ℝ) := by
+    filter_upwards [ae_restrict_mem measurableSet_Ioc] with t ht
+    have ht0 := ha.trans ht.1
+    have hhalf : (0 : ℝ) ≤ 1 / 2 := by norm_num
+    have he : (t⁻¹) ^ (1 / 2 : ℝ) * (t ^ (2 * p - 1)) ^ (1 / 2 : ℝ) = t ^ (p - 1) := by
+      rw [← Real.rpow_neg_one t, ← Real.rpow_mul ht0.le, ← Real.rpow_mul ht0.le,
+        ← Real.rpow_add ht0]
+      congr 1
+      ring
+    dsimp only [w]
+    rw [ENNReal.mul_rpow_of_nonneg _ _ hhalf,
+      ENNReal.ofReal_rpow_of_nonneg (inv_nonneg.mpr ht0.le) hhalf,
+      ENNReal.ofReal_rpow_of_nonneg (Real.rpow_nonneg ht0.le _) hhalf]
+    have he' := congrArg ENNReal.ofReal he
+    rw [ENNReal.ofReal_mul (Real.rpow_nonneg (inv_nonneg.mpr ht0.le) _)] at he'
+    rw [← he']
+    ac_rfl
+  have hrestrict : (∫⁻ t in Ioc a b, w t) ≤ ∫⁻ t in Ioi 0, w t :=
+    lintegral_mono_set fun _ ht => ha.trans ht.1
+  have h2p : 0 < 2 * p := by positivity
+  have hmoment : (∫⁻ t in Ioi 0, w t) =
+      (∫⁻ ω, ENNReal.ofReal (X ω ^ (2 * p)) ∂μ) / ENNReal.ofReal (2 * p) := by
+    rw [lintegral_rpow_eq_lintegral_meas_lt_mul μ hX0 hX h2p, mul_comm,
+      ENNReal.mul_div_cancel_right (ENNReal.ofReal_ne_zero_iff.mpr h2p) ENNReal.ofReal_ne_top]
+  calc
+    _ = _ := lintegral_congr_ae hpoint
+    _ ≤ _ := hCS
+    _ ≤ _ := by
+      have h := ENNReal.rpow_le_rpow (hrestrict.trans_eq hmoment)
+        (show (0 : ℝ) ≤ 1 / 2 by norm_num)
+      exact mul_le_mul_of_nonneg_left h zero_le
+
+
+
+/-- The tail past any positive cutoff costs at most the 2p-th moment divided
+by 2p times the p-th power of the cutoff. The result holds for general measures. -/
+theorem outerTail {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    {X : Ω → ℝ} (hX : AEMeasurable X μ) (hX0 : 0 ≤ᵐ[μ] X)
+    {p R : ℝ} (hp : 0 < p) (hR : 0 < R) :
+    ENNReal.ofReal (R ^ p) *
+      (∫⁻ t in Ioi R, μ {ω | t < X ω} * ENNReal.ofReal (t ^ (p - 1))) ≤
+      (∫⁻ ω, ENNReal.ofReal ((X ω) ^ (2 * p)) ∂μ) / ENNReal.ofReal (2 * p) := by
+  have h2p : 0 < 2 * p := by positivity
+  have hmoment : (∫⁻ t in Ioi 0, μ {ω | t < X ω} * ENNReal.ofReal (t ^ (2 * p - 1))) =
+      (∫⁻ ω, ENNReal.ofReal (X ω ^ (2 * p)) ∂μ) / ENNReal.ofReal (2 * p) := by
+    rw [lintegral_rpow_eq_lintegral_meas_lt_mul μ hX0 hX h2p, mul_comm (ENNReal.ofReal (2 * p)),
+      ENNReal.mul_div_cancel_right (ENNReal.ofReal_ne_zero_iff.mpr h2p) ENNReal.ofReal_ne_top]
+  rw [← hmoment, ← lintegral_const_mul' _ _ ENNReal.ofReal_ne_top]
+  apply le_trans _ (lintegral_mono_set (Ioi_subset_Ioi hR.le))
+  apply setLIntegral_mono' measurableSet_Ioi
+  intro t ht
+  have ht0 := hR.trans ht
+  have hweight : R ^ p * t ^ (p - 1) ≤ t ^ (2 * p - 1) := by
+    calc
+      _ ≤ t ^ p * t ^ (p - 1) := mul_le_mul_of_nonneg_right
+        (Real.rpow_le_rpow hR.le ht.le hp.le) (Real.rpow_nonneg ht0.le _)
+      _ = _ := by rw [← Real.rpow_add ht0]; congr 1; ring
+  rw [mul_left_comm, ← ENNReal.ofReal_mul (Real.rpow_nonneg hR.le _)]
+  exact mul_le_mul_of_nonneg_left (ENNReal.ofReal_le_ofReal hweight) zero_le
+
+private theorem powerWindow {p b : ℝ} (hp : 0 < p) (hb : 0 ≤ b) :
+    (∫⁻ t in Ioc 0 b, ENNReal.ofReal (t ^ (p - 1))) = ENNReal.ofReal (b ^ p / p) := by
+  have hex : -1 < p - 1 := by linarith
+  have hi : IntervalIntegrable (fun t : ℝ => t ^ (p - 1)) volume 0 b :=
+    intervalIntegral.intervalIntegrable_rpow' hex
+  have hn : 0 ≤ᵐ[volume.restrict (Ioc 0 b)] (fun t : ℝ => t ^ (p - 1)) := by
+    filter_upwards [ae_restrict_mem measurableSet_Ioc] with t ht
+    exact Real.rpow_nonneg ht.1.le _
+  rw [← ofReal_integral_eq_lintegral_ofReal
+    ((intervalIntegrable_iff_integrableOn_Ioc_of_le hb).mp hi) hn,
+    ← intervalIntegral.integral_of_le hb, integral_rpow (Or.inl hex)]
+  simp [sub_add_cancel, Real.zero_rpow hp.ne']
+
+/-- Integrate the tapered scalar bias bound over the outer threshold. A, D and B represent
+respectively the coefficient of the square-root tail, the additive error floor, and the
+far-tail coefficient. Neither the cutoff nor the split at a enters the scalar hypothesis. -/
+theorem integratedBias {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+    {X : Ω → ℝ} (hX : AEMeasurable X μ) (hX0 : 0 ≤ᵐ[μ] X)
+    {p a R : ℝ} (hp : 0 < p) (ha : 0 < a) (haR : a ≤ R)
+    (A D B : ℝ≥0∞) (e : ℝ → ℝ≥0∞)
+    (he : ∀ t > 0, e t ≤ min (A * (μ {ω | t < X ω}) ^ (1 / 2 : ℝ) + D)
+      (B * μ {ω | t < X ω})) :
+    let S := (∫⁻ ω, ENNReal.ofReal ((X ω) ^ (2 * p)) ∂μ) / ENNReal.ofReal (2 * p)
+    (∫⁻ t in Ioi 0, ENNReal.ofReal (t ^ (p - 1)) * e t) ≤
+      A * (ENNReal.ofReal (a ^ p / p) +
+        (ENNReal.ofReal (Real.log (R / a))) ^ (1 / 2 : ℝ) * S ^ (1 / 2 : ℝ)) +
+      D * ENNReal.ofReal (R ^ p / p) + B * (S / ENNReal.ofReal (R ^ p)) := by
+  dsimp only
+  let T : ℝ → ℝ≥0∞ := fun t => μ {ω | t < X ω}
+  let w : ℝ → ℝ≥0∞ := fun t => ENNReal.ofReal (t ^ (p - 1))
+  let S := (∫⁻ ω, ENNReal.ofReal ((X ω) ^ (2 * p)) ∂μ) / ENNReal.ofReal (2 * p)
+  let h : ℝ → ℝ≥0∞ := fun t => w t * (T t) ^ (1 / 2 : ℝ)
+  have hw : Measurable w := by dsimp [w]; fun_prop
+  have hT : Antitone T := fun _ _ hle => measure_mono fun _ hz => lt_of_le_of_lt hle hz
+  have hh : Measurable h := hw.mul (hT.measurable.pow_const _)
+  have hR := ha.trans_le haR
+  have hnear : (∫⁻ t in Ioc 0 a, h t) ≤ ENNReal.ofReal (a ^ p / p) := by
+    rw [← powerWindow hp ha.le]
+    apply lintegral_mono
+    intro t
+    have hT1 : T t ≤ 1 := prob_le_one
+    have ht' : (T t) ^ (1 / 2 : ℝ) ≤ 1 := by
+      simpa using (ENNReal.rpow_le_rpow hT1 (show (0:ℝ) ≤ 1 / 2 by norm_num))
+    exact (mul_le_mul_of_nonneg_left ht' zero_le).trans_eq (mul_one _)
+  have hwhole : (∫⁻ t in Ioc 0 R, h t) ≤ ENNReal.ofReal (a ^ p / p) +
+      (ENNReal.ofReal (Real.log (R / a))) ^ (1 / 2 : ℝ) * S ^ (1 / 2 : ℝ) := by
+    rw [← Ioc_union_Ioc_eq_Ioc ha.le haR, lintegral_union measurableSet_Ioc
+      (Ioc_disjoint_Ioc_of_le le_rfl)]
+    exact add_le_add hnear (criticalTail μ hX hX0 hp ha haR)
+  have hsmall : (∫⁻ t in Ioc 0 R, w t * e t) ≤
+      A * (ENNReal.ofReal (a ^ p / p) +
+      (ENNReal.ofReal (Real.log (R / a))) ^ (1 / 2 : ℝ) * S ^ (1 / 2 : ℝ)) +
+      D * ENNReal.ofReal (R ^ p / p) := by
+    calc
+      _ ≤ ∫⁻ t in Ioc 0 R, (A * h t + D * w t) := by
+        apply setLIntegral_mono' measurableSet_Ioc
+        intro t ht
+        calc
+          w t * e t ≤ w t * (A * (T t) ^ (1 / 2 : ℝ) + D) :=
+            mul_le_mul_of_nonneg_left ((he t ht.1).trans (min_le_left _ _)) zero_le
+          _ = _ := by dsimp [h]; rw [mul_add]; ac_rfl
+      _ = A * (∫⁻ t in Ioc 0 R, h t) + D * ENNReal.ofReal (R ^ p / p) := by
+        have hwR : (∫⁻ t in Ioc 0 R, w t) = ENNReal.ofReal (R ^ p / p) := powerWindow hp hR.le
+        rw [lintegral_add_left (f := fun t => A * h t) (measurable_const.mul hh)
+          (fun t => D * w t), lintegral_const_mul A hh, lintegral_const_mul D hw, hwR]
+      _ ≤ _ := add_le_add (mul_le_mul_of_nonneg_left hwhole zero_le) le_rfl
+  have htail : (∫⁻ t in Ioi R, T t * w t) ≤ S / ENNReal.ofReal (R ^ p) := by
+    apply (ENNReal.le_div_iff_mul_le (Or.inl (ENNReal.ofReal_ne_zero_iff.mpr (Real.rpow_pos_of_pos hR _)))
+      (Or.inl ENNReal.ofReal_ne_top)).mpr
+    rw [mul_comm]
+    exact outerTail μ hX hX0 hp hR
+  have hlarge : (∫⁻ t in Ioi R, w t * e t) ≤ B * (S / ENNReal.ofReal (R ^ p)) := by
+    calc
+      _ ≤ ∫⁻ t in Ioi R, B * (T t * w t) := by
+        apply setLIntegral_mono' measurableSet_Ioi
+        intro t ht
+        calc
+          w t * e t ≤ w t * (B * T t) := mul_le_mul_of_nonneg_left
+            ((he t (hR.trans ht)).trans (min_le_right _ _)) zero_le
+          _ = _ := by ac_rfl
+      _ = _ := lintegral_const_mul B (hT.measurable.mul hw)
+      _ ≤ _ := mul_le_mul_of_nonneg_left htail zero_le
+  rw [← Ioc_union_Ioi_eq_Ioi hR.le, lintegral_union measurableSet_Ioi Ioc_disjoint_Ioi_same]
+  exact add_le_add hsmall hlarge
+
+end TranCritical
+
+end
+
+section
+
+/-! Real-power layers for one-dimensional transport and the crossing probability
+under an increasing coupling, including measures with atoms. -/
+
+open MeasureTheory Set
+open scoped Interval ENNReal
+
+namespace TranLayer
+
+/-- The exponent can be negative. Its being strictly above -1 suffices even
+at the endpoint at which the base vanishes. -/
+theorem layerInner {p : ℝ} (hp : 1 < p) (b x : ℝ) :
+    (∫ y in x..b, (y-x) ^ (p-2)) = (b-x)^(p-1) / (p-1) := by
+  rw [intervalIntegral.integral_comp_sub_right (fun t : ℝ => t ^ (p-2)) x,
+    sub_self, integral_rpow (Or.inl (by linarith : -1 < p-2)),
+    show p-2+1 = p-1 by ring, Real.zero_rpow (by linarith : p-1 ≠ 0), sub_zero]
+
+/-- The triangular layer integral for ordered endpoints evaluates to their
+real pth power distance. The stated oriented identity works for all endpoints. -/
+theorem triangularLayer {p : ℝ} (hp : 1 < p) (a b : ℝ) :
+    p*(p-1)*(∫ x in a..b, ∫ y in x..b, (y-x)^(p-2)) = (b-a)^p := by
+  simp_rw [layerInner hp]
+  rw [intervalIntegral.integral_div,
+    intervalIntegral.integral_comp_sub_left (fun t : ℝ => t^(p-1)) b,
+    sub_self, integral_rpow (Or.inl (by linarith : -1 < p-1)),
+    show p-1+1 = p by ring, Real.zero_rpow (by linarith : p ≠ 0), sub_zero]
+  field_simp [show p-1 ≠ 0 by linarith, show p ≠ 0 by linarith]
+
+/-- Samplewise cost of any coupled real pair, independent of orientation. -/
+theorem costLayer {p : ℝ} (hp : 1 < p) (s t : ℝ) :
+    p*(p-1)*(∫ x in min s t..max s t, ∫ y in x..max s t, (y-x)^(p-2)) =
+      |s-t|^p := by
+  rw [triangularLayer hp, max_sub_min_eq_abs, abs_sub_comm t s]
+
+/-- Crossing of monotone real observables on a common linearly ordered
+probability space equals the positive part of the difference of their CDFs. -/
+theorem crossingHinge {Ω : Type*} [LinearOrder Ω] [MeasurableSpace Ω]
+    (μ : Measure Ω) [IsFiniteMeasure μ] {X Y : Ω → ℝ}
+    (hX : Monotone X) (hY : Monotone Y) (mY : Measurable Y) (x y : ℝ) :
+    μ.real {ω | X ω ≤ x ∧ y < Y ω} =
+      max (μ.real {ω | X ω ≤ x} - μ.real {ω | Y ω ≤ y}) 0 := by
+  let A : Set Ω := {ω | X ω ≤ x}
+  let B : Set Ω := {ω | Y ω ≤ y}
+  have hcross : {ω | X ω ≤ x ∧ y < Y ω} = A \ B := by
+    ext ω
+    simp [A, B, not_le]
+  have hmeas : MeasurableSet B := measurableSet_le mY measurable_const
+  rw [hcross]
+  change μ.real (A \ B) = max (μ.real A - μ.real B) 0
+  by_cases hAB : A ⊆ B
+  · rw [sdiff_eq_empty.mpr hAB, measureReal_empty,
+      max_eq_right (sub_nonpos.mpr (measureReal_mono hAB))]
+  · have hBA : B ⊆ A := by
+      obtain ⟨s, hsA, hsB⟩ := Set.not_subset.mp hAB
+      intro t htB
+      rcases le_total t s with hts | hst
+      · exact (hX hts).trans hsA
+      · exact (hsB ((hY hst).trans htB)).elim
+    rw [measureReal_sdiff hBA hmeas, max_eq_left (sub_nonneg.mpr (measureReal_mono hBA))]
+
+private theorem lintegralIco_interval {a b : ℝ} (hab : a ≤ b) {f : ℝ → ℝ}
+    (hf : IntervalIntegrable f volume a b) (hf₀ : ∀ t ∈ Ioc a b, 0 ≤ f t) :
+    (∫⁻ t in Ico a b, ENNReal.ofReal (f t)) = ENNReal.ofReal (∫ t in a..b, f t) := by
+  rw [restrict_Ico_eq_restrict_Ioc, intervalIntegral.integral_of_le hab]
+  apply (ofReal_integral_eq_lintegral_ofReal hf.1 ?_).symm
+  exact (ae_restrict_mem measurableSet_Ioc).mono fun t ht => hf₀ t ht
+
+/-- The nonnegative version used by Tonelli, with the half-open conventions
+giving the exact CDF crossing event at atoms. -/
+theorem nonnegativeTriangle {p : ℝ} (hp : 1 < p) {a b : ℝ} (hab : a ≤ b) :
+    (∫⁻ x in Ico a b, ∫⁻ y in Ico x b, ENNReal.ofReal ((y-x)^(p-2))) =
+      ENNReal.ofReal ((b-a)^p / (p*(p-1))) := by
+  have hinner (x : ℝ) (hx : x ≤ b) :
+      (∫⁻ y in Ico x b, ENNReal.ofReal ((y-x)^(p-2))) =
+      ENNReal.ofReal ((b-x)^(p-1)/(p-1)) := by
+    rw [← layerInner hp b x]
+    apply lintegralIco_interval hx
+    · have h := (intervalIntegral.intervalIntegrable_rpow' (a := 0) (b := b-x)
+          (by linarith : -1 < p-2)).comp_sub_right x
+      simpa using h
+    · intro t ht
+      exact Real.rpow_nonneg (sub_nonneg.mpr ht.1.le) _
+  calc
+    _ = ∫⁻ x in Ico a b, ENNReal.ofReal ((b-x)^(p-1)/(p-1)) :=
+      setLIntegral_congr_fun measurableSet_Ico fun x hx => hinner x hx.2.le
+    _ = ENNReal.ofReal (∫ x in a..b, (b-x)^(p-1)/(p-1)) := by
+      apply lintegralIco_interval hab
+      · apply IntervalIntegrable.div_const
+        have h := (intervalIntegral.intervalIntegrable_rpow' (a := b-a) (b := 0)
+          (by linarith : -1 < p-1)).comp_sub_left b
+        simpa using h
+      · intro t ht
+        exact div_nonneg (Real.rpow_nonneg (sub_nonneg.mpr ht.2) _) (by linarith)
+    _ = _ := by
+      congr 1
+      rw [eq_div_iff (mul_ne_zero (by linarith) (by linarith)), mul_comm]
+      simpa only [layerInner hp] using triangularLayer hp a b
+
+/-- The measure-valued kernel contributed by one directed transport segment. -/
+noncomputable def segment (p s t : ℝ) (z : ℝ × ℝ) : ℝ≥0∞ :=
+  if s ≤ z.1 ∧ z.1 ≤ z.2 ∧ z.2 < t then ENNReal.ofReal ((z.2-z.1)^(p-2)) else 0
+
+private theorem measurableSegment {Ω : Type*} [MeasurableSpace Ω] {s t : Ω → ℝ}
+    (hs : Measurable s) (ht : Measurable t) (p : ℝ) :
+    Measurable (fun q : Ω × (ℝ × ℝ) => segment p (s q.1) (t q.1) q.2) := by
+  unfold segment
+  apply Measurable.ite
+  · exact (measurableSet_le (hs.comp measurable_fst) (measurable_fst.comp measurable_snd)).inter
+      ((measurableSet_le (measurable_fst.comp measurable_snd) (measurable_snd.comp measurable_snd)).inter
+      (measurableSet_lt (measurable_snd.comp measurable_snd) (ht.comp measurable_fst)))
+  · fun_prop
+  · exact measurable_const
+
+/-- Product-measure form of a single directed transport segment. -/
+theorem segmentIntegral {p : ℝ} (hp : 1 < p) (s t : ℝ) :
+    (∫⁻ z, segment p s t z ∂(volume.prod volume)) =
+      ENNReal.ofReal ((max (t-s) 0)^p / (p*(p-1))) := by
+  have hm : Measurable (segment p s t) := by
+    unfold segment
+    apply Measurable.ite
+    · exact (measurableSet_le measurable_const measurable_fst).inter
+        ((measurableSet_le measurable_fst measurable_snd).inter
+        (measurableSet_lt measurable_snd measurable_const))
+    · fun_prop
+    · exact measurable_const
+  rw [lintegral_prod _ hm.aemeasurable]
+  have hrow (x : ℝ) : (∫⁻ y, segment p s t (x,y)) =
+      (Ico s t).indicator (fun x => ∫⁻ y in Ico x t, ENNReal.ofReal ((y-x)^(p-2))) x := by
+    by_cases hx : x ∈ Ico s t
+    · rw [indicator_of_mem hx, ← lintegral_indicator measurableSet_Ico]
+      apply lintegral_congr
+      intro y
+      simp only [segment, hx.1, true_and, indicator, mem_Ico]
+    · rw [indicator_of_notMem hx]
+      have hf : ∀ y, segment p s t (x,y) = 0 := by
+        intro y
+        unfold segment
+        apply if_neg
+        intro hh
+        exact hx ⟨hh.1, hh.2.1.trans_lt hh.2.2⟩
+      simp [hf]
+  simp_rw [hrow]
+  rw [lintegral_indicator measurableSet_Ico]
+  by_cases hst : s ≤ t
+  · rw [max_eq_left (sub_nonneg.mpr hst), nonnegativeTriangle hp hst]
+  · simp [Ico_eq_empty_of_le (le_of_not_ge hst), max_eq_right (sub_nonpos.mpr (le_of_not_ge hst)),
+      Real.zero_rpow (show p ≠ 0 by linarith)]
+
+/-- Under a monotone coupling, the expected directed cost divided by p(p-1)
+is precisely the integral of the positive part of the corresponding CDF gap.
+Everything is nonnegative, so no finite-moment assumption is needed. -/
+theorem oneSidedTransport {Ω : Type*} [LinearOrder Ω] [MeasurableSpace Ω]
+    (μ : Measure Ω) [IsFiniteMeasure μ] {X Y : Ω → ℝ}
+    (hX : Monotone X) (hY : Monotone Y) (mX : Measurable X) (mY : Measurable Y)
+    {p : ℝ} (hp : 1 < p) :
+    (∫⁻ ω, ENNReal.ofReal ((max (Y ω-X ω) 0)^p / (p*(p-1))) ∂μ) =
+      ∫⁻ z : ℝ × ℝ, (if z.1 ≤ z.2 then ENNReal.ofReal ((z.2-z.1)^(p-2)) *
+        ENNReal.ofReal (max (μ.real {ω | X ω ≤ z.1} - μ.real {ω | Y ω ≤ z.2}) 0) else 0)
+          ∂(volume.prod volume) := by
+  simp_rw [← segmentIntegral hp]
+  rw [lintegral_lintegral_swap (measurableSegment mX mY p).aemeasurable]
+  refine lintegral_congr fun z => ?_
+  by_cases hz : z.1 ≤ z.2
+  · rw [if_pos hz, ← crossingHinge μ hX hY mY]
+    let E := {ω | X ω ≤ z.1 ∧ z.2 < Y ω}
+    have hE : MeasurableSet E := (measurableSet_le mX measurable_const).inter
+      (measurableSet_lt measurable_const mY)
+    have hf (ω : Ω) : segment p (X ω) (Y ω) z =
+        E.indicator (fun _ => ENNReal.ofReal ((z.2-z.1)^(p-2))) ω := by
+      simp only [segment, hz, true_and, E, indicator, mem_ofPred_eq]
+    simp_rw [hf]
+    rw [lintegral_indicator_const hE]
+    congr 1
+    exact (ENNReal.ofReal_toReal (measure_ne_top μ E)).symm
+  · simp [segment, hz]
+
+/-- The one-sided hinge density on the half-plane, written in terms of the two
+marginal distribution functions. -/
+noncomputable def hinge {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    (X Y : Ω → ℝ) (p : ℝ) (z : ℝ × ℝ) : ℝ≥0∞ :=
+  if z.1 ≤ z.2 then ENNReal.ofReal ((z.2-z.1)^(p-2)) *
+    ENNReal.ofReal (max (μ.real {ω | X ω ≤ z.1} - μ.real {ω | Y ω ≤ z.2}) 0) else 0
+
+private theorem measurableHinge {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    [IsFiniteMeasure μ] (X Y : Ω → ℝ) (p : ℝ) : Measurable (hinge μ X Y p) := by
+  have hcdf (V : Ω → ℝ) : Measurable (fun t : ℝ => μ.real {ω | V ω ≤ t}) := by
+    apply Monotone.measurable
+    intro a b hab
+    exact measureReal_mono fun _ h => h.trans hab
+  unfold hinge
+  apply Measurable.ite (measurableSet_le measurable_fst measurable_snd) _ measurable_const
+  have hk : Measurable (fun z : ℝ × ℝ => ENNReal.ofReal ((z.2-z.1)^(p-2))) := by fun_prop
+  have hf : Measurable (fun z : ℝ × ℝ =>
+      ENNReal.ofReal (max (μ.real {ω | X ω ≤ z.1} - μ.real {ω | Y ω ≤ z.2}) 0)) :=
+    ((((hcdf X).comp measurable_fst).sub ((hcdf Y).comp measurable_snd)).max
+      measurable_const).ennreal_ofReal
+  exact hk.mul hf
+
+/-- The exact two-hinge cost formula for a monotone coupling, in nonnegative
+Lebesgue integrals over the plane. Applying it to a monotone optimal coupling
+identifies the left-hand side with the normalized powered Wasserstein distance. -/
+theorem monotoneTransportLayer {Ω : Type*} [LinearOrder Ω] [MeasurableSpace Ω]
+    (μ : Measure Ω) [IsFiniteMeasure μ] {X Y : Ω → ℝ}
+    (hX : Monotone X) (hY : Monotone Y) (mX : Measurable X) (mY : Measurable Y)
+    {p : ℝ} (hp : 1 < p) :
+    (∫⁻ ω, ENNReal.ofReal (|X ω-Y ω|^p/(p*(p-1))) ∂μ) =
+      ∫⁻ z : ℝ × ℝ, hinge μ X Y p z + hinge μ Y X p z ∂(volume.prod volume) := by
+  have hcost (s t : ℝ) : ENNReal.ofReal (|s-t|^p/(p*(p-1))) =
+      ENNReal.ofReal ((max (t-s) 0)^p/(p*(p-1))) +
+      ENNReal.ofReal ((max (s-t) 0)^p/(p*(p-1))) := by
+    rcases le_total s t with h | h
+    · rw [max_eq_left (sub_nonneg.mpr h), max_eq_right (sub_nonpos.mpr h),
+        abs_of_nonpos (sub_nonpos.mpr h), neg_sub,
+        Real.zero_rpow (show p ≠ 0 by linarith)]
+      simp
+    · rw [max_eq_right (sub_nonpos.mpr h), max_eq_left (sub_nonneg.mpr h),
+        abs_of_nonneg (sub_nonneg.mpr h), Real.zero_rpow (show p ≠ 0 by linarith)]
+      simp
+  simp_rw [hcost]
+  rw [lintegral_add_left (by fun_prop) _, lintegral_add_left (measurableHinge μ X Y p) _]
+  exact congrArg₂ (· + ·) (oneSidedTransport μ hX hY mX mY hp) (oneSidedTransport μ hY hX mY mX hp)
+
+end TranLayer
+
+end
+
+section
+
+open MeasureTheory Set
+open scoped ENNReal
+
+namespace TranLayer
+
+/-- The positive CDF gap is a lower bound for the crossing probability of every
+coupling, even if neither coordinate is a monotone function of its parameter. -/
+theorem crossingLower {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsFiniteMeasure μ]
+    (X Y : Ω → ℝ) (x y : ℝ) :
+    max (μ.real {ω | X ω ≤ x} - μ.real {ω | Y ω ≤ y}) 0 ≤
+      μ.real {ω | X ω ≤ x ∧ y < Y ω} := by
+  have h : {ω | X ω ≤ x ∧ y < Y ω} = {ω | X ω ≤ x} \ {ω | Y ω ≤ y} := by
+    ext ω
+    simp [not_le]
+  rw [h]
+  exact max_le (le_measureReal_sdiff (measure_ne_top μ _)) measureReal_nonneg
+
+private theorem measurable_segment_pair {Ω : Type*} [MeasurableSpace Ω] {X Y : Ω → ℝ}
+    (mX : Measurable X) (mY : Measurable Y) (p : ℝ) :
+    Measurable (fun q : Ω × (ℝ × ℝ) => segment p (X q.1) (Y q.1) q.2) := by
+  unfold segment
+  apply Measurable.ite
+  · exact (measurableSet_le (mX.comp measurable_fst) (measurable_fst.comp measurable_snd)).inter
+      ((measurableSet_le (measurable_fst.comp measurable_snd) (measurable_snd.comp measurable_snd)).inter
+      (measurableSet_lt (measurable_snd.comp measurable_snd) (mY.comp measurable_fst)))
+  · fun_prop
+  · exact measurable_const
+
+private theorem oneSidedLower {Ω : Type*} [MeasurableSpace Ω]
+    (μ : Measure Ω) [IsFiniteMeasure μ] {X Y : Ω → ℝ}
+    (mX : Measurable X) (mY : Measurable Y) {p : ℝ} (hp : 1 < p) :
+    (∫⁻ z : ℝ × ℝ, hinge μ X Y p z ∂(volume.prod volume)) ≤
+    (∫⁻ ω, ENNReal.ofReal ((max (Y ω-X ω) 0)^p / (p*(p-1))) ∂μ) := by
+  simp_rw [← segmentIntegral hp]
+  rw [lintegral_lintegral_swap (measurable_segment_pair mX mY p).aemeasurable]
+  refine lintegral_mono fun z => ?_
+  by_cases hz : z.1 ≤ z.2
+  · simp only [hinge, hz, if_true]
+    let E := {ω | X ω ≤ z.1 ∧ z.2 < Y ω}
+    have hE : MeasurableSet E := (measurableSet_le mX measurable_const).inter
+      (measurableSet_lt measurable_const mY)
+    have hf (ω : Ω) : segment p (X ω) (Y ω) z =
+        E.indicator (fun _ => ENNReal.ofReal ((z.2-z.1)^(p-2))) ω := by
+      simp only [segment, hz, true_and, E, indicator, mem_ofPred_eq]
+    simp_rw [hf]
+    rw [lintegral_indicator_const hE]
+    apply mul_le_mul_of_nonneg_left _ (by positivity)
+    calc
+      _ ≤ ENNReal.ofReal (μ.real E) := ENNReal.ofReal_le_ofReal (crossingLower μ X Y z.1 z.2)
+      _ = μ E := ENNReal.ofReal_toReal (measure_ne_top μ E)
+  · simp [hinge, hz]
+
+private theorem absCost (s t p : ℝ) (hp : 1 < p) : ENNReal.ofReal (|s-t|^p/(p*(p-1))) =
+      ENNReal.ofReal ((max (t-s) 0)^p/(p*(p-1))) +
+      ENNReal.ofReal ((max (s-t) 0)^p/(p*(p-1))) := by
+  rcases le_total s t with h | h
+  · rw [max_eq_left (sub_nonneg.mpr h), max_eq_right (sub_nonpos.mpr h),
+        abs_of_nonpos (sub_nonpos.mpr h), neg_sub,
+        Real.zero_rpow (show p ≠ 0 by linarith)]
+    simp
+  · rw [max_eq_right (sub_nonpos.mpr h), max_eq_left (sub_nonneg.mpr h),
+        abs_of_nonneg (sub_nonneg.mpr h), Real.zero_rpow (show p ≠ 0 by linarith)]
+    simp
+
+/-- The summed CDF hinges lower bound the transport cost under every coupling. -/
+theorem transportLayerLower {Ω : Type*} [MeasurableSpace Ω]
+    (μ : Measure Ω) [IsFiniteMeasure μ] {X Y : Ω → ℝ}
+    (mX : Measurable X) (mY : Measurable Y) {p : ℝ} (hp : 1 < p) :
+    (∫⁻ z : ℝ × ℝ, hinge μ X Y p z + hinge μ Y X p z ∂(volume.prod volume)) ≤
+      ∫⁻ ω, ENNReal.ofReal (|X ω-Y ω|^p/(p*(p-1))) ∂μ := by
+  simp_rw [absCost _ _ _ hp]
+  have hcdf (V : Ω → ℝ) : Measurable (fun t : ℝ => μ.real {ω | V ω ≤ t}) := by
+    apply Monotone.measurable
+    exact fun _ _ hab => measureReal_mono fun _ h => h.trans hab
+  have hH : Measurable (hinge μ X Y p) := by
+    unfold hinge
+    apply Measurable.ite (measurableSet_le measurable_fst measurable_snd) _ measurable_const
+    have hk : Measurable (fun z : ℝ × ℝ => ENNReal.ofReal ((z.2-z.1)^(p-2))) := by fun_prop
+    have hf : Measurable (fun z : ℝ × ℝ =>
+        ENNReal.ofReal (max (μ.real {ω | X ω ≤ z.1} - μ.real {ω | Y ω ≤ z.2}) 0)) :=
+      ((((hcdf X).comp measurable_fst).sub ((hcdf Y).comp measurable_snd)).max
+        measurable_const).ennreal_ofReal
+    exact hk.mul hf
+  rw [lintegral_add_left hH _, lintegral_add_left (by fun_prop) _]
+  exact add_le_add (oneSidedLower μ mX mY hp) (oneSidedLower μ mY mX hp)
+
+/-- The joint law of increasing observables is optimal among all couplings of
+their marginals. This only compares the marginal CDFs and consequently applies
+to discrete, mixed, or unbounded marginals. -/
+theorem monotoneCouplingOptimal {Ω Ω' : Type*} [LinearOrder Ω] [MeasurableSpace Ω]
+    [MeasurableSpace Ω'] (μ : Measure Ω) [IsFiniteMeasure μ] (ν : Measure Ω') [IsFiniteMeasure ν]
+    {X Y : Ω → ℝ} {X' Y' : Ω' → ℝ} (hX : Monotone X) (hY : Monotone Y)
+    (mX : Measurable X) (mY : Measurable Y) (mX' : Measurable X') (mY' : Measurable Y')
+    (lawX : μ.map X = ν.map X') (lawY : μ.map Y = ν.map Y')
+    {p : ℝ} (hp : 1 < p) :
+    (∫⁻ ω, ENNReal.ofReal (|X ω-Y ω|^p/(p*(p-1))) ∂μ) ≤
+      ∫⁻ ω, ENNReal.ofReal (|X' ω-Y' ω|^p/(p*(p-1))) ∂ν := by
+  have cdf_eq {A : Ω → ℝ} {B : Ω' → ℝ} (mA : Measurable A) (mB : Measurable B)
+      (law : μ.map A = ν.map B) (x : ℝ) :
+      μ.real {ω | A ω ≤ x} = ν.real {ω | B ω ≤ x} := by
+    change μ.real (A ⁻¹' Iic x) = ν.real (B ⁻¹' Iic x)
+    have h := congrArg (fun m : Measure ℝ => m.real (Iic x)) law
+    simpa [map_measureReal_apply mA measurableSet_Iic, map_measureReal_apply mB measurableSet_Iic]
+      using h
+  have hA := cdf_eq mX mX' lawX
+  have hB := cdf_eq mY mY' lawY
+  rw [monotoneTransportLayer μ hX hY mX mY hp]
+  convert (transportLayerLower ν mX' mY' hp) using 1
+  simp only [hinge, hA, hB]
+
+end TranLayer
+
+end
+
+section
+
+/-! Real generalized quantiles driven by the uniform measure on the open unit
+interval. Atoms of the target distribution are allowed. -/
+namespace TranQuantile
+
+open Filter Set MeasureTheory Measure ProbabilityTheory
+open scoped Topology
+
+abbrev OpenUnit := Set.Ioo (0 : ℝ) 1
+
+noncomputable instance openUnitMeasureSpace : MeasureSpace OpenUnit :=
+  Measure.Subtype.measureSpace
+
+instance openUnitProbability : IsProbabilityMeasure (volume : Measure OpenUnit) where
+  measure_univ := by
+    rw [← volume_image_subtype_coe measurableSet_Ioo, Set.image_univ, Subtype.range_coe]
+    simp [Real.volume_Ioo]
+
+noncomputable def quantile (μ : Measure ℝ) (u : OpenUnit) : ℝ :=
+  sSup {x : ℝ | cdf μ x < (u : ℝ)}
+
+private theorem lower_nonempty (μ : Measure ℝ) (u : OpenUnit) :
+    {x : ℝ | cdf μ x < (u : ℝ)}.Nonempty :=
+  ((tendsto_cdf_atBot μ).eventually_lt_const u.property.1).exists
+
+private theorem lower_bounded (μ : Measure ℝ) (u : OpenUnit) :
+    BddAbove {x : ℝ | cdf μ x < (u : ℝ)} := by
+  obtain ⟨y, hy⟩ := ((tendsto_cdf_atTop μ).eventually_const_lt u.property.2).exists
+  refine ⟨y, fun x hx => ?_⟩
+  by_contra! h
+  exact (not_lt_of_ge ((monotone_cdf μ) h.le)) (lt_trans hx hy)
+
+theorem quantile_monotone (μ : Measure ℝ) : Monotone (quantile μ) := by
+  intro a b hab
+  exact csSup_le_csSup (lower_bounded μ b) (lower_nonempty μ a) (fun _ hx => lt_of_lt_of_le hx (show (a : ℝ) ≤ (b : ℝ) from hab))
+
+theorem quantile_measurable (μ : Measure ℝ) : Measurable (quantile μ) :=
+  (quantile_monotone μ).measurable
+
+/-- The preimage of a closed lower ray is the closed uniform ray cut out by
+the CDF. Right-continuity of the CDF treats atoms. -/
+theorem quantile_le_iff (μ : Measure ℝ) (u : OpenUnit) (x : ℝ) :
+    quantile μ u ≤ x ↔ (u : ℝ) ≤ cdf μ x := by
+  constructor
+  · intro h
+    apply le_of_tendsto_of_tendsto (b := 𝓝[>] x) tendsto_const_nhds
+      (continuousWithinAt_Ioi_iff_Ici.mpr ((cdf μ).right_continuous x))
+    refine eventually_nhdsWithin_of_forall fun y hy => ?_
+    by_contra! hbad
+    have hs : y ≤ quantile μ u := le_csSup (lower_bounded μ u) hbad
+    exact (not_lt_of_ge (hs.trans h)) hy
+  · intro h
+    apply csSup_le (lower_nonempty μ u)
+    intro y hy
+    by_contra! hr
+    exact (not_lt_of_ge (h.trans ((monotone_cdf μ) hr.le))) hy
+
+theorem uniform_below {c : ℝ} (hc : 0 ≤ c) (hc' : c ≤ 1) :
+    volume {u : OpenUnit | (u : ℝ) ≤ c} = ENNReal.ofReal c := by
+  change volume (((↑) : OpenUnit → ℝ) ⁻¹' Iic c) = ENNReal.ofReal c
+  rw [volume_preimage_coe measurableSet_Ioo.nullMeasurableSet measurableSet_Iic]
+  rcases hc'.eq_or_lt with rfl | hlt
+  · have heq : Iic (1 : ℝ) ∩ Ioo 0 1 = Ioo 0 1 :=
+      inter_eq_right.mpr fun _ h => h.2.le
+    rw [heq, Real.volume_Ioo, sub_zero]
+  · have heq : Iic c ∩ Ioo 0 1 = Ioc 0 c := by
+      ext t
+      exact ⟨fun ⟨ht, h⟩ => ⟨h.1, ht⟩, fun ⟨hl, hu⟩ => ⟨hu, hl, hu.trans_lt hlt⟩⟩
+    rw [heq, Real.volume_Ioc, sub_zero]
+
+/-- The pushforward of uniform measure under the generalized quantile has the
+prescribed law, including arbitrary discrete and mixed laws. -/
+theorem quantile_law (μ : Measure ℝ) [IsProbabilityMeasure μ] :
+    (volume : Measure OpenUnit).map (quantile μ) = μ := by
+  haveI : IsProbabilityMeasure ((volume : Measure OpenUnit).map (quantile μ)) :=
+    isProbabilityMeasure_map (quantile_measurable μ).aemeasurable
+  refine Measure.ext_of_Iic _ μ fun x => ?_
+  rw [Measure.map_apply (quantile_measurable μ) measurableSet_Iic]
+  have heq : quantile μ ⁻¹' Iic x = {u : OpenUnit | (u : ℝ) ≤ cdf μ x} := by
+    ext u
+    exact quantile_le_iff μ u x
+  rw [heq, uniform_below (cdf_nonneg μ x) (cdf_le_one μ x), ofReal_cdf]
+
+end TranQuantile
+
+end
+
+section
+
+/-! Relate the infimum over couplings in the upstream transportPower definition
+to the CDF hinge integral normalized in TranLayer. -/
+
+open MeasureTheory Set
+open scoped ENNReal
+
+namespace TranLayer
+
+private theorem factorCost {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    (X Y : Ω → ℝ) {p : ℝ} (hp : 1 < p) :
+    (∫⁻ ω, (ENNReal.ofReal |X ω-Y ω|)^p ∂μ) =
+      ENNReal.ofReal (p*(p-1)) * ∫⁻ ω, ENNReal.ofReal (|X ω-Y ω|^p/(p*(p-1))) ∂μ := by
+  have h : 0 < p*(p-1) := mul_pos (by linarith) (by linarith)
+  rw [← lintegral_const_mul' _ _ ENNReal.ofReal_ne_top]
+  refine lintegral_congr fun ω => ?_
+  rw [ENNReal.ofReal_rpow_of_nonneg (abs_nonneg _) (by linarith),
+    ← ENNReal.ofReal_mul h.le]
+  congr 1
+  field_simp [show p-1 ≠ 0 by linarith, show p ≠ 0 by linarith]
+
+/-- The one-sided gap between two marginal distribution functions in the CDF
+representation of transport cost. This definition depends only on the marginals. -/
+noncomputable def marginalHinge (P Q : Measure ℝ) (p : ℝ) (z : ℝ × ℝ) : ℝ≥0∞ :=
+  if z.1 ≤ z.2 then ENNReal.ofReal ((z.2-z.1)^(p-2)) *
+    ENNReal.ofReal (max (P.real (Iic z.1) - Q.real (Iic z.2)) 0) else 0
+
+private theorem hinge_map {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X Y : Ω → ℝ)
+    (mX : Measurable X) (mY : Measurable Y) (p : ℝ) (z : ℝ × ℝ) :
+    hinge μ X Y p z = marginalHinge (μ.map X) (μ.map Y) p z := by
+  unfold hinge marginalHinge
+  rw [map_measureReal_apply mX measurableSet_Iic, map_measureReal_apply mY measurableSet_Iic]
+  rfl
+
+/-- A joint realization by monotone observables yields the full formula for the
+infimum over *all* couplings in the upstream description, with its exact
+extended-real power convention. -/
+theorem infimumHingeOfMonotone {Ω : Type*} [LinearOrder Ω] [MeasurableSpace Ω]
+    (μ : Measure Ω) [IsFiniteMeasure μ] {X Y : Ω → ℝ}
+    (hX : Monotone X) (hY : Monotone Y) (mX : Measurable X) (mY : Measurable Y)
+    {P Q : Measure ℝ} (lawX : μ.map X = P) (lawY : μ.map Y = Q) {p : ℝ} (hp : 1 < p) :
+    (⨅ γ : {γ : Measure (ℝ × ℝ) // γ.fst = P ∧ γ.snd = Q},
+      ∫⁻ z, (ENNReal.ofReal |z.1-z.2|)^p ∂(γ : Measure (ℝ × ℝ))) =
+    ENNReal.ofReal (p*(p-1)) *
+      ∫⁻ z : ℝ × ℝ, marginalHinge P Q p z + marginalHinge Q P p z ∂(volume.prod volume) := by
+  have eqnorm : (∫⁻ ω, ENNReal.ofReal (|X ω-Y ω|^p/(p*(p-1))) ∂μ) =
+        ∫⁻ z : ℝ × ℝ, marginalHinge P Q p z + marginalHinge Q P p z ∂(volume.prod volume) := by
+    rw [monotoneTransportLayer μ hX hY mX mY hp]
+    simp only [hinge_map μ X Y mX mY, hinge_map μ Y X mY mX, lawX, lawY]
+  rw [← eqnorm, ← factorCost μ X Y hp]
+  apply le_antisymm
+  · let M := μ.map (fun ω => (X ω,Y ω))
+    have marg : M.fst = P ∧ M.snd = Q :=
+      ⟨(Measure.fst_map_prodMk mY).trans lawX, (Measure.snd_map_prodMk mX).trans lawY⟩
+    refine (iInf_le _ (⟨M,marg⟩ : {γ : Measure (ℝ × ℝ) // γ.fst = P ∧ γ.snd = Q})).trans ?_
+    change (∫⁻ z, (ENNReal.ofReal |z.1-z.2|)^p ∂M) ≤ _
+    rw [show M = μ.map (fun ω => (X ω,Y ω)) from rfl, lintegral_map (by fun_prop) (mX.prodMk mY)]
+  · apply le_iInf
+    intro γ
+    have : IsFiniteMeasure P := lawX ▸ Measure.isFiniteMeasure_map μ X
+    have : IsFiniteMeasure γ.val := ⟨by
+      rw [← γ.val.fst_univ, γ.property.1]
+      exact measure_lt_top _ _⟩
+    have hnorm := monotoneCouplingOptimal μ γ.val hX hY mX mY measurable_fst measurable_snd
+      (lawX.trans γ.property.1.symm) (lawY.trans γ.property.2.symm) hp
+    rw [factorCost μ X Y hp, factorCost γ.val Prod.fst Prod.snd hp]
+    exact mul_le_mul_of_nonneg_left hnorm (by positivity)
+
+end TranLayer
+
+end
+
+section
+
+open MeasureTheory
+open scoped ENNReal
+
+namespace OMA.S_arxiv_2610_12740
+
+/-- The infimum defining the submitted transport power is exactly the
+two-threshold CDF integral, for any two probability laws on the real line.
+The generalized-quantile coupling includes discrete and mixed laws. -/
+theorem transportPower_eq_marginalHinges (P Q : Measure ℝ)
+    [IsProbabilityMeasure P] [IsProbabilityMeasure Q] {p : ℝ} (hp : 1 < p) :
+    transportPower p P Q = ENNReal.ofReal (p * (p - 1)) *
+      ∫⁻ z : ℝ × ℝ, TranLayer.marginalHinge P Q p z + TranLayer.marginalHinge Q P p z
+        ∂(volume.prod volume) := by
+  exact TranLayer.infimumHingeOfMonotone (volume : Measure TranQuantile.OpenUnit)
+    (TranQuantile.quantile_monotone P) (TranQuantile.quantile_monotone Q)
+    (TranQuantile.quantile_measurable P) (TranQuantile.quantile_measurable Q)
+    (TranQuantile.quantile_law P) (TranQuantile.quantile_law Q) hp
+
+end OMA.S_arxiv_2610_12740
+
+end
+
+section
+
+/-!
+The even-order signed binomial stencil annihilates every translated polynomial
+below its order. Separating the even and odd lattice points therefore gives
+positive weights with identical polynomial moments.
+-/
+namespace TranStencilBinomial
+
+open Finset
+open scoped BigOperators fwdDiff Polynomial
+
+private theorem reflected_sign (m r : ℕ) (hr : r ≤ 2*m) :
+    (-1 : ℝ) ^ (2*m-r) = (-1 : ℝ) ^ r := by
+  rw [neg_one_pow_eq_pow_mod_two (2*m-r), neg_one_pow_eq_pow_mod_two r]
+  congr 1
+  omega
+
+/-- Any translate of a polynomial of degree below 2m is annihilated by the
+order-2m alternating binomial stencil. -/
+theorem translated_polynomial (m : ℕ) (P : Polynomial ℝ)
+    (hdeg : P.natDegree < 2*m) (z : ℝ) :
+    ∑ r ∈ range (2*m+1), (-1 : ℝ)^r * ((2*m).choose r : ℝ) * P.eval (z+r) = 0 := by
+  have hf := congrFun (Polynomial.fwdDiff_iter_eq_zero_of_degree_lt hdeg) z
+  rw [fwdDiff_iter_eq_sum_shift] at hf
+  simp only [Pi.zero_apply, zsmul_eq_mul, Int.cast_mul, Int.cast_pow, Int.cast_neg,
+    Int.cast_one, Int.cast_natCast, nsmul_eq_mul, mul_one] at hf
+  calc
+    _ = ∑ r ∈ range (2*m+1), (-1 : ℝ)^(2*m-r) * ((2*m).choose r : ℝ) *
+          P.eval (z+r) := by
+      apply sum_congr rfl
+      intro r hr
+      rw [reflected_sign m r (by have := mem_range.mp hr; omega)]
+    _ = 0 := hf
+
+/-- Centered finite difference; z is any real number, in particular −m. -/
+theorem translated_moment (m k : ℕ) (hk : k < 2*m) (z : ℝ) :
+    ∑ r ∈ range (2*m+1), (-1 : ℝ)^r * ((2*m).choose r : ℝ) * (z+r)^k = 0 := by
+  simpa using translated_polynomial m (Polynomial.X ^ k)
+    (by simpa only [Polynomial.natDegree_X_pow] using hk) z
+
+/-- Equivalent positive-weight statement on the two parity classes. -/
+theorem parity_matched (m k : ℕ) (hk : k < 2*m) (z : ℝ) :
+    (∑ r ∈ range (2*m+1), if Even r then ((2*m).choose r : ℝ) * (z+r)^k else 0) =
+    (∑ r ∈ range (2*m+1), if Even r then 0 else ((2*m).choose r : ℝ) * (z+r)^k) := by
+  apply sub_eq_zero.mp
+  rw [← sum_sub_distrib]
+  calc
+    _ = ∑ r ∈ range (2*m+1), (-1 : ℝ)^r * ((2*m).choose r : ℝ) * (z+r)^k := by
+      apply sum_congr rfl
+      intro r _
+      by_cases h : Even r
+      · simp [h, h.neg_one_pow]
+      · have ho : Odd r := Nat.not_even_iff_odd.mp h
+        simp [h, ho.neg_one_pow]
+    _ = 0 := translated_moment m k hk z
+
+end TranStencilBinomial
+
+end
+
+section
+
+/-!
+Normalizing a finite signed witness produces two probability laws on the same
+atoms. Polynomial moments are preserved and the absolute-value gap can be
+bounded using any upper bound for the total variation of the witness.
+-/
+namespace TranPriorNormalization
+
+open scoped BigOperators
+
+variable {ι : Type*}
+
+def variation (s : Finset ι) (w : ι → ℝ) : ℝ := ∑ i ∈ s, |w i|
+
+noncomputable def positiveWeight (s : Finset ι) (w : ι → ℝ) (i : ι) : ℝ :=
+  (|w i| + w i) / variation s w
+
+noncomputable def negativeWeight (s : Finset ι) (w : ι → ℝ) (i : ι) : ℝ :=
+  (|w i| - w i) / variation s w
+
+/-- Every test function has exactly the signed expectation gap dictated
+by the normalization of the positive and negative Jordan parts. -/
+theorem expectation_difference (s : Finset ι) (w f : ι → ℝ) :
+    (∑ i ∈ s, positiveWeight s w i * f i) -
+      (∑ i ∈ s, negativeWeight s w i * f i) =
+      (2 * ∑ i ∈ s, w i * f i) / variation s w := by
+  rw [← Finset.sum_sub_distrib, Finset.mul_sum, Finset.sum_div]
+  exact Finset.sum_congr rfl (fun i _ => by
+    unfold positiveWeight negativeWeight
+    ring)
+
+/-- A signed measure of mass zero, with positive absolute-value separation
+and vanishing polynomial moments up to order K, produces normalized finite
+priors with the same moments and absolute-value separation at least 2η/C. -/
+theorem normalized_priors (s : Finset ι) (w u : ι → ℝ) (K : ℕ) (C η : ℝ)
+    (hmass : ∑ i ∈ s, w i = 0) (hvar : variation s w ≤ C) (hη : 0 < η)
+    (hgap : η ≤ ∑ i ∈ s, w i * |u i|)
+    (hmom : ∀ k : ℕ, k ≤ K → ∑ i ∈ s, w i * (u i)^k = 0) :
+    (∀ i, 0 ≤ positiveWeight s w i ∧ 0 ≤ negativeWeight s w i) ∧
+    (∑ i ∈ s, positiveWeight s w i) = 1 ∧
+    (∑ i ∈ s, negativeWeight s w i) = 1 ∧
+    (∀ k : ℕ, k ≤ K →
+      ∑ i ∈ s, positiveWeight s w i * (u i)^k =
+      ∑ i ∈ s, negativeWeight s w i * (u i)^k) ∧
+    2 * η / C ≤
+      (∑ i ∈ s, positiveWeight s w i * |u i|) -
+      (∑ i ∈ s, negativeWeight s w i * |u i|) := by
+  have hv : 0 < variation s w := by
+    have hv₀ : 0 ≤ variation s w := Finset.sum_nonneg (fun i _ => abs_nonneg (w i))
+    by_contra! h
+    have hzero : ∑ i ∈ s, |w i| = 0 := le_antisymm h hv₀
+    have hall := (Finset.sum_eq_zero_iff_of_nonneg (fun i _ => abs_nonneg (w i))).mp hzero
+    have hz : ∑ i ∈ s, w i * |u i| = 0 := Finset.sum_eq_zero (fun i hi => by
+      simp [(abs_eq_zero.mp (hall i hi))])
+    linarith
+  refine ⟨fun i => ⟨div_nonneg (by linarith [neg_abs_le (w i)]) hv.le,
+    div_nonneg (sub_nonneg.mpr (le_abs_self (w i))) hv.le⟩, ?_, ?_, ?_, ?_⟩
+  · simp only [positiveWeight, ← Finset.sum_div, Finset.sum_add_distrib, hmass, add_zero]
+    exact div_self hv.ne'
+  · simp only [negativeWeight, ← Finset.sum_div, Finset.sum_sub_distrib, hmass, sub_zero]
+    exact div_self hv.ne'
+  · intro k hk
+    apply sub_eq_zero.mp
+    simpa [hmom k hk] using expectation_difference s w (fun i => (u i)^k)
+  · rw [expectation_difference]
+    calc
+      2 * η / C ≤ 2 * η / variation s w :=
+        div_le_div_of_nonneg_left (by linarith) hv hvar
+      _ ≤ (2 * ∑ i ∈ s, w i * |u i|) / variation s w :=
+        div_le_div_of_nonneg_right (by linarith) hv.le
+
+end TranPriorNormalization
+
+end
+
+section
+
+/-! A finite-difference stencil for moment matching in Tran's critical lower bound.
+The centered binomial weights kill low-degree monomials. Dividing by t²−1/16
+and adding symmetric correcting atoms at ±1/4 preserves that cancellation. -/
+
+open Finset
+open scoped BigOperators fwdDiff
+
+namespace TranCritical.Stencil
+
+noncomputable def node (m k : ℕ) : ℝ := -(m : ℝ) + k
+
+noncomputable def weight (m k : ℕ) : ℝ :=
+  ((-1 : ℝ) ^ m / ((2 * m).choose m : ℝ)) *
+    ((((-1 : ℤ) ^ (2 * m - k) * (2 * m).choose k : ℤ)) : ℝ)
+
+theorem baseCancel (m j : ℕ) (hj : j < 2 * m) :
+    ∑ k ∈ range (2 * m + 1), weight m k * (node m k) ^ j = 0 := by
+  have h := congrFun (fwdDiff_iter_pow_eq_zero_of_lt (R := ℝ) hj) (-(m : ℝ))
+  rw [fwdDiff_iter_eq_sum_shift] at h
+  simp only [Pi.zero_apply, nsmul_eq_mul, mul_one, zsmul_eq_mul] at h
+  simp only [weight, node, mul_assoc, ← Finset.mul_sum, h, mul_zero]
+
+private theorem offPole (m k : ℕ) : (node m k) ^ 2 - (1 / 4 : ℝ) ^ 2 ≠ 0 := by
+  dsimp [node]
+  rcases lt_trichotomy k m with h | h | h
+  · have hh : (k : ℝ) + 1 ≤ m := by exact_mod_cast (show k+1 ≤ m by omega)
+    nlinarith [sq_nonneg ((k : ℝ) - m + 1)]
+  · subst k; norm_num
+  · have hh : (m : ℝ) + 1 ≤ k := by exact_mod_cast (show m+1 ≤ k by omega)
+    nlinarith [sq_nonneg ((k : ℝ) - m - 1)]
+
+noncomputable def symmetric (f : ℝ → ℝ) (z : ℝ) : ℝ := (f z + f (-z)) / 2
+
+/-- Action of the unscaled signed stencil on a test function. -/
+noncomputable def action (m : ℕ) (f : ℝ → ℝ) : ℝ :=
+  ∑ k ∈ range (2 * m + 1), weight m k / ((node m k)^2 - (1/4 : ℝ)^2) *
+    (symmetric f (node m k) - symmetric f (1/4))
+
+private theorem monomialSym (n : ℕ) (x : ℝ) :
+    symmetric (fun t : ℝ => t ^ n) x = ((1 + (-1 : ℝ) ^ n) / 2) * x ^ n := by
+  dsimp [symmetric]
+  rw [show -x = (-1 : ℝ) * x by ring, mul_pow]
+  ring
+
+private theorem monomialStep (n : ℕ) (x : ℝ) :
+    symmetric (fun t : ℝ => t ^ (n+2)) x = x^2 * symmetric (fun t : ℝ => t^n) x := by
+  simp only [symmetric, pow_add]
+  ring
+
+theorem momentCancel (m n : ℕ) (hn : n ≤ 2 * m + 1) :
+    action m (fun t : ℝ => t ^ n) = 0 := by
+  induction n using Nat.twoStepInduction with
+  | zero => simp [action, symmetric]
+  | one => simp [action, symmetric]
+  | more n ih _ =>
+    have hj : n < 2 * m := by omega
+    have hprev := ih (by omega)
+    have hbase : (∑ k ∈ range (2 * m + 1),
+        weight m k * symmetric (fun t : ℝ => t ^ n) (node m k)) = 0 := by
+      simp_rw [monomialSym n, mul_left_comm (weight m _) _, ← Finset.mul_sum,
+        baseCancel m n hj, mul_zero]
+    calc
+      _ = ∑ k ∈ range (2 * m + 1), (weight m k *
+            symmetric (fun t : ℝ => t ^ n) (node m k) +
+          (1/4:ℝ)^2 * (weight m k / ((node m k)^2 - (1/4:ℝ)^2) *
+          (symmetric (fun t : ℝ => t^n) (node m k) - symmetric (fun t : ℝ => t^n) (1/4)))) := by
+        unfold action
+        apply Finset.sum_congr rfl
+        intro k _
+        rw [monomialStep, monomialStep]
+        have ident (v x d u z : ℝ) (hnz : x^2-d^2 ≠ 0) :
+            v/(x^2-d^2) * (x^2*u-d^2*z) =
+            v*u+d^2*(v/(x^2-d^2)*(u-z)) := by field_simp [hnz]; ring
+        exact ident _ _ _ _ _ (offPole m k)
+      _ = _ := by
+        rw [Finset.sum_add_distrib, hbase, ← Finset.mul_sum]
+        change 0 + _ * action m (fun t : ℝ => t^n) = 0
+        rw [hprev]; ring
+
+theorem absAction (m : ℕ) :
+    action m abs = ∑ k ∈ range (2*m+1), weight m k / (|node m k| + 1/4) := by
+  apply Finset.sum_congr rfl
+  intro k _
+  simp only [symmetric, abs_neg, add_self_div_two]
+  rw [abs_of_nonneg (by norm_num : 0 ≤ (1/4:ℝ))]
+  have hpos : (0:ℝ) < |node m k| + 1/4 := by positivity
+  have ident (v x d : ℝ) (hnz : x^2-d^2 ≠ 0) (hplus : |x|+d ≠ 0) :
+      v/(x^2-d^2)*(|x|-d) = v/(|x|+d) := by
+    field_simp [hnz,hplus]
+    rw [← sq_abs x]
+    ring
+  exact ident _ _ _ (offPole m k) hpos.ne' 
+
+end TranCritical.Stencil
+
+end
+
+section
+
+open scoped BigOperators
+
+namespace TranStencilBounds
+
+/-- Every finite alternating sum of decreasing nonnegative magnitudes belongs
+to the interval between zero and its initial magnitude. -/
+theorem alternating_sum_bounds (n : ℕ) (a : ℕ → ℝ)
+    (hn : ∀ j, 0 ≤ a j) (ha : ∀ j, a (j+1) ≤ a j) :
+    0 ≤ ∑ j ∈ Finset.range n, (-1 : ℝ)^j * a j ∧
+    ∑ j ∈ Finset.range n, (-1 : ℝ)^j * a j ≤ a 0 := by
+  induction n generalizing a with
+  | zero => simpa using hn 0
+  | succ n ih =>
+    have h := ih (fun j => a (j+1)) (fun j => hn _) (fun j => ha _)
+    simp only [Finset.sum_range_succ', pow_succ, mul_neg_one, neg_mul,
+      Finset.sum_neg_distrib, pow_zero, one_mul]
+    constructor <;> linarith [ha 0, h.1, h.2]
+
+/-- The origin contributes 4. Pairing the two signed atoms at each nonzero
+integer yields a gap between 12/5 and 4, uniformly in the number of atoms. -/
+theorem quarter_gap (m : ℕ) (a : ℕ → ℝ)
+    (hn : ∀ j, 0 ≤ a j) (ha : ∀ j, a (j+1) ≤ a j) (ha0 : a 0 ≤ 1) :
+    let g := 4 + 2 * ∑ i ∈ Finset.range m,
+      (-1 : ℝ)^(i+1) * (a (i+1) / ((i:ℝ)+1+1/4))
+    12/5 ≤ g ∧ g ≤ 4 := by
+  dsimp only
+  let b : ℕ → ℝ := fun i => a (i+1) / ((i:ℝ)+1+1/4)
+  have hpos (i : ℕ) : (0:ℝ) < (i:ℝ)+1+1/4 := by positivity
+  have hdec (i : ℕ) : b (i+1) ≤ b i := by
+    dsimp only [b]
+    push_cast
+    exact (div_le_div_of_nonneg_right (ha (i+1)) (by positivity)).trans
+      (div_le_div_of_nonneg_left (hn _) (hpos i) (by linarith))
+  have hh := alternating_sum_bounds m b (fun j => div_nonneg (hn _) (hpos j).le) hdec
+  have hb : b 0 ≤ 4/5 := by
+    have h1 := (ha 0).trans ha0
+    norm_num [b] at *
+    linarith
+  have hflip : (∑ i ∈ Finset.range m,
+      (-1:ℝ)^(i+1) * (a (i+1) / ((i:ℝ)+1+1/4))) =
+      -(∑ i ∈ Finset.range m, (-1:ℝ)^i * b i) := by
+    simp [b, pow_succ]
+  rw [hflip]
+  constructor <;> linarith [hh.1, hh.2]
+
+/-- The quadratic denominator is bounded from below by the adjacent
+half-integer product. Its reciprocal telescopes. -/
+theorem quarter_reciprocal_sum (m : ℕ) :
+    (∑ i ∈ Finset.range m, 1 / (((i:ℝ)+1)^2 - (1/4:ℝ)^2)) ≤ 2 := by
+  have step (x : ℝ) (hx : 1 ≤ x) :
+      1/(x^2-(1/4:ℝ)^2) ≤ 1/(x-1/2)-1/(x+1/2) := by
+    have hl : 0 < x-1/2 := by linarith
+    have hr : 0 < x+1/2 := by linarith
+    calc
+      _ ≤ 1/((x-1/2)*(x+1/2)) :=
+        one_div_le_one_div_of_le (mul_pos hl hr) (by nlinarith)
+      _ = _ := by
+        rw [div_sub_div 1 1 hl.ne' hr.ne']
+        congr 1
+        ring
+  have aux (n : ℕ) :
+      (∑ i ∈ Finset.range n, 1 / (((i:ℝ)+1)^2 - (1/4:ℝ)^2)) ≤
+        2 - 1 / ((n:ℝ) + 1/2) := by
+    induction n with
+    | zero => norm_num
+    | succ n ih =>
+      rw [Finset.sum_range_succ]
+      have hs := step ((n:ℝ)+1) (by linarith [Nat.cast_nonneg (α := ℝ) n])
+      rw [show (n:ℝ)+1-1/2 = (n:ℝ)+1/2 by ring] at hs
+      push_cast
+      linarith
+  exact (aux m).trans (sub_le_self _ (by positivity))
+
+/-- Total absolute mass of the symmetric, uncompensated stencil is at most 20:
+16 from the origin and at most two from each side. -/
+theorem quarter_mass (m : ℕ) (a : ℕ → ℝ) (hn : ∀ j, 0 ≤ a j)
+    (hb : ∀ j, a j ≤ 1) :
+    16 + 2 * ∑ i ∈ Finset.range m,
+      |(-1:ℝ)^(i+1) * a (i+1) / (((i:ℝ)+1)^2 - (1/4:ℝ)^2)| ≤ 20 := by
+  have point (i : ℕ) :
+      |(-1:ℝ)^(i+1) * a (i+1) / (((i:ℝ)+1)^2 - (1/4:ℝ)^2)| ≤
+          1 / (((i:ℝ)+1)^2 - (1/4:ℝ)^2) := by
+    have hi : (0:ℝ) ≤ i := by positivity
+    have den : 0 ≤ ((i:ℝ)+1)^2 - (1/4:ℝ)^2 := by nlinarith [sq_nonneg (i:ℝ)]
+    rw [abs_div, abs_mul, abs_pow, abs_neg, abs_one, one_pow, one_mul,
+      abs_of_nonneg (hn _), abs_of_nonneg den]
+    exact div_le_div_of_nonneg_right (hb _) den
+  have h := (Finset.sum_le_sum (s := Finset.range m) (fun i _ => point i)).trans
+    (quarter_reciprocal_sum m)
+  linarith
+
+end TranStencilBounds
+
+end
+
+section
+
+open Finset
+open scoped BigOperators
+namespace TranCritical.Stencil
+
+private noncomputable def ratio (m j : ℕ) : ℝ :=
+  ((2*m).choose (m+j):ℝ) / ((2*m).choose m : ℝ)
+
+private theorem center_positive (m : ℕ) : 0 < ((2*m).choose m : ℝ) := by
+  exact_mod_cast Nat.choose_pos (show m ≤ 2*m by omega)
+
+private theorem ratio_nonneg (m j : ℕ) : 0 ≤ ratio m j := by
+  unfold ratio
+  positivity
+
+private theorem ratio_zero (m : ℕ) : ratio m 0 = 1 := by
+  simp [ratio, (center_positive m).ne']
+
+private theorem ratio_le_one (m j : ℕ) : ratio m j ≤ 1 := by
+  unfold ratio
+  apply (div_le_one (center_positive m)).mpr
+  exact_mod_cast Nat.choose_le_centralBinom (m+j) m
+
+private theorem ratio_dec (m j : ℕ) : ratio m (j+1) ≤ ratio m j := by
+  apply div_le_div_of_nonneg_right _ (center_positive m).le
+  apply Nat.cast_le.mpr
+  by_cases h : j < m
+  · have h1 : 2*m - (m+(j+1)) < (2*m)/2 := by omega
+    have h2 := Nat.choose_le_succ_of_lt_half_left h1
+    rw [Nat.choose_symm (show m+(j+1) ≤ 2*m by omega)] at h2
+    rw [show 2*m - (m+(j+1)) + 1 = 2*m - (m+j) by omega,
+      Nat.choose_symm (show m+j ≤ 2*m by omega)] at h2
+    exact h2
+  · rw [Nat.choose_eq_zero_of_lt (by omega : 2*m < m+(j+1))]
+    exact Nat.zero_le _
+
+private theorem sign_offset (m j : ℕ) (hj : j ≤ m) :
+    (-1:ℝ)^m * (-1:ℝ)^(2*m-(m+j)) = (-1:ℝ)^j := by
+  rw [← pow_add, neg_one_pow_eq_pow_mod_two (m+(2*m-(m+j))), neg_one_pow_eq_pow_mod_two j]
+  congr 1
+  omega
+
+private theorem weight_offset (m j : ℕ) (hj : j ≤ m) :
+    weight m (m+j) = (-1:ℝ)^j * ratio m j := by
+  unfold weight ratio
+  push_cast
+  rw [← sign_offset m j hj]
+  ring
+
+private theorem weight_reflect (m k : ℕ) (hk : k ≤ 2*m) :
+    weight m (2*m-k) = weight m k := by
+  unfold weight
+  rw [Nat.sub_sub_self hk, Nat.choose_symm hk]
+  have he : (-1:ℤ)^k = (-1:ℤ)^(2*m-k) := by
+    rw [neg_one_pow_eq_pow_mod_two k, neg_one_pow_eq_pow_mod_two (2*m-k)]
+    congr 1
+    omega
+  rw [he]
+
+private theorem node_reflect (m k : ℕ) (hk : k ≤ 2*m) :
+    node m (2*m-k) = -(node m k) := by
+  simp only [node, Nat.cast_sub hk, Nat.cast_mul, Nat.cast_ofNat]
+  ring
+
+private theorem pair_range (m : ℕ) (f : ℕ → ℝ)
+    (h : ∀ k ≤ 2*m, f (2*m-k) = f k) :
+    ∑ k ∈ range (2*m+1), f k = f m + 2 * ∑ i ∈ range m, f (m+1+i) := by
+  have hl : (∑ i ∈ range m, f i) = ∑ i ∈ range m, f (m+1+i) := by
+    rw [← sum_range_reflect f m]
+    apply sum_congr rfl
+    intro i hi
+    have hi' := mem_range.mp hi
+    rw [show m-1-i = 2*m-(m+1+i) by omega, h _ (by omega)]
+  rw [show 2*m+1 = (m+1)+m by omega, sum_range_add, sum_range_succ, hl]
+  ring
+
+private theorem stencil_pairs (m : ℕ) (F : ℝ → ℝ → ℝ)
+    (hF : ∀ w z, F w (-z) = F w z) :
+    (∑ k ∈ range (2*m+1), F (weight m k) (node m k)) =
+      F 1 0 + 2 * ∑ i ∈ range m,
+        F ((-1:ℝ)^(i+1)*ratio m (i+1)) ((i:ℝ)+1) := by
+  rw [pair_range m _ (fun k hk => by rw [weight_reflect m k hk, node_reflect m k hk, hF])]
+  have hw : weight m m = 1 := by simpa [ratio_zero] using weight_offset m 0 (Nat.zero_le _)
+  rw [hw]
+  simp only [node, neg_add_cancel]
+  congr 2
+  apply sum_congr rfl
+  intro i hi
+  have hi' := mem_range.mp hi
+  rw [show m+1+i = m+(i+1) by omega, weight_offset m (i+1) (by omega)]
+  simp
+
+/-- Uniform separation for the unscaled moment-matching stencil. -/
+theorem concrete_abs_gap (m : ℕ) : 12/5 ≤ action m abs := by
+  rw [absAction, stencil_pairs m (fun w z => w / (|z| + 1/4)) (fun w z => by simp)]
+  have h := (TranStencilBounds.quarter_gap m (ratio m) (ratio_nonneg m) (ratio_dec m)
+    (ratio_zero m).le).1
+  norm_num only [abs_zero, zero_add, one_div] at *
+  have he : (∑ i ∈ range m, (-1:ℝ)^(i+1)*ratio m (i+1) / (|(i:ℝ)+1|+1/4)) =
+      ∑ i ∈ range m, (-1:ℝ)^(i+1)*(ratio m (i+1) / ((i:ℝ)+1+1/4)) := by
+    apply sum_congr rfl
+    intro i _
+    rw [abs_of_nonneg (by positivity : (0:ℝ) ≤ (i:ℝ)+1)]
+    ring
+  rw [he]
+  norm_num at *
+  exact h
+
+/-- Uniform total absolute mass before adding the two correcting atoms. -/
+theorem concrete_stencil_mass (m : ℕ) :
+    ∑ k ∈ range (2*m+1), |weight m k / ((node m k)^2-(1/4:ℝ)^2)| ≤ 20 := by
+  rw [stencil_pairs m (fun w z => |w / (z^2-(1/4:ℝ)^2)|) (fun w z => by simp)]
+  norm_num
+  simpa only [show (1/4:ℝ)^2 = 1/16 by norm_num] using TranStencilBounds.quarter_mass m (ratio m) (ratio_nonneg m) (ratio_le_one m)
+
+end TranCritical.Stencil
+
+namespace TranStencilConcrete
+open TranCritical.Stencil
+theorem concrete_gap (m : ℕ) : (12/5:ℝ) ≤
+    ∑ k ∈ range (2*m+1), weight m k / (|node m k| + 1/4) := by
+  simpa only [← absAction] using concrete_abs_gap m
+
+theorem concrete_mass (m : ℕ) :
+    ∑ k ∈ range (2*m+1), |weight m k / ((node m k)^2-(1/4:ℝ)^2)| ≤ 20 :=
+  concrete_stencil_mass m
+
+end TranStencilConcrete
+
+end
+
+section
+
+/-! Turn the symmetric quarter-point stencil into finite priors on [-1,1]. -/
+open Finset
+open scoped BigOperators
+
+namespace TranCritical.Stencil
+
+abbrev Atom := ℕ × Bool × Bool
+
+def atomSet (m : ℕ) : Finset Atom := range (2*m+1) ×ˢ (univ : Finset (Bool × Bool))
+
+noncomputable def coeff (m k : ℕ) : ℝ := weight m k / ((node m k)^2-(1/4:ℝ)^2)
+
+noncomputable def rawW (m : ℕ) (s : Atom) : ℝ :=
+  if s.2.1 then -(coeff m s.1 / 2) else coeff m s.1 / 2
+
+noncomputable def rawX (m : ℕ) (s : Atom) : ℝ :=
+  let r := if s.2.1 then (1/4:ℝ) else node m s.1
+  if s.2.2 then -r else r
+
+noncomputable def scaledX (m : ℕ) (s : Atom) : ℝ := rawX m s / m
+
+theorem atomSum (m : ℕ) (f : ℝ → ℝ) :
+    ∑ s ∈ atomSet m, rawW m s * f (rawX m s) = action m f := by
+  rw [atomSet, Finset.sum_product]
+  unfold action
+  apply Finset.sum_congr rfl
+  intro k _
+  simp [Fintype.sum_prod_type, Fintype.sum_bool, rawW, rawX, symmetric, coeff]
+  <;> ring
+
+theorem atomTV (m : ℕ) :
+    TranPriorNormalization.variation (atomSet m) (rawW m) =
+      2 * ∑ k ∈ range (2*m+1), |coeff m k| := by
+  rw [TranPriorNormalization.variation, atomSet, Finset.sum_product, Finset.mul_sum]
+  apply Finset.sum_congr rfl
+  intro k _
+  simp [Fintype.sum_prod_type, Fintype.sum_bool, rawW, abs_div]
+  <;> ring
+
+theorem scaledSupport (m : ℕ) (hm : 0 < m) (s : Atom) (hs : s ∈ atomSet m) :
+    |scaledX m s| ≤ 1 := by
+  have hk : s.1 < 2*m+1 := Finset.mem_range.mp (Finset.mem_product.mp hs).1
+  have hmr : 1 ≤ (m:ℝ) := by exact_mod_cast hm
+  have hkr : (s.1:ℝ) ≤ 2*(m:ℝ) := by exact_mod_cast (show s.1 ≤ 2*m by omega)
+  have hn : |node m s.1| ≤ (m:ℝ) := by
+    rw [abs_le]; unfold node; constructor <;> linarith [Nat.cast_nonneg (α:=ℝ) s.1]
+  have hq : |(1/4:ℝ)| ≤ (m:ℝ) := by norm_num; linarith
+  unfold scaledX
+  rw [abs_div, abs_of_nonneg (Nat.cast_nonneg (α := ℝ) m), div_le_one (by positivity : (0:ℝ) < m)]
+  rcases s with ⟨k, b, c⟩
+  cases b <;> cases c <;> simp only [rawX, Bool.false_eq_true, ↓reduceIte, abs_neg] <;> assumption
+
+theorem scaledMoment (m n : ℕ) (hn : n ≤ 2*m+1) :
+    ∑ s ∈ atomSet m, rawW m s * (scaledX m s)^n = 0 := by
+  simp only [scaledX, div_pow, ← mul_div_assoc, ← Finset.sum_div]
+  rw [atomSum m (fun x : ℝ => x^n), momentCancel m n hn, zero_div]
+
+theorem scaledGap (m : ℕ) :
+    ∑ s ∈ atomSet m, rawW m s * |scaledX m s| =
+      (∑ k ∈ range (2*m+1), weight m k / (|node m k| + 1/4)) / m := by
+  simp only [scaledX, abs_div, abs_of_nonneg (Nat.cast_nonneg (α := ℝ) m), ← mul_div_assoc,
+    ← Finset.sum_div]
+  rw [atomSum m abs, absAction]
+
+/-- The signed stencil yields two finite probability vectors on [-1,1] with
+coincident moments and an explicit absolute-moment gap. -/
+theorem priorsFromStencil (m : ℕ) (hm : 0 < m)
+    (hgap : (12/5:ℝ) ≤ ∑ k ∈ range (2*m+1), weight m k/(|node m k|+1/4))
+    (hmass : (∑ k ∈ range (2*m+1), |coeff m k|) ≤ 20) :
+    ∃ pos neg : Atom → ℝ,
+      (∀ s, 0 ≤ pos s ∧ 0 ≤ neg s) ∧
+      (∀ s ∈ atomSet m, |scaledX m s| ≤ 1) ∧
+      (∑ s ∈ atomSet m, pos s) = 1 ∧ (∑ s ∈ atomSet m, neg s) = 1 ∧
+      (∀ n ≤ 2*m+1, ∑ s ∈ atomSet m, pos s * (scaledX m s)^n =
+        ∑ s ∈ atomSet m, neg s * (scaledX m s)^n) ∧
+      3 / (25 * m : ℝ) ≤ (∑ s ∈ atomSet m, pos s * |scaledX m s|) -
+        ∑ s ∈ atomSet m, neg s * |scaledX m s| := by
+  have hz : (∑ s ∈ atomSet m, rawW m s) = 0 := by
+    simpa using scaledMoment m 0 (by omega)
+  have hvar : TranPriorNormalization.variation (atomSet m) (rawW m) ≤ 40 := by
+    rw [atomTV]; linarith
+  have hg : (12 / 5 : ℝ) / m ≤ ∑ s ∈ atomSet m, rawW m s * |scaledX m s| := by
+    rw [scaledGap]; exact div_le_div_of_nonneg_right hgap (Nat.cast_nonneg _)
+  obtain ⟨hn, h₁, h₂, h₃, h₄⟩ := TranPriorNormalization.normalized_priors
+    (atomSet m) (rawW m) (scaledX m) (2*m+1) 40 ((12/5:ℝ)/m) hz hvar (by positivity)
+    hg (scaledMoment m)
+  refine ⟨_, _, hn, scaledSupport m hm, h₁, h₂, h₃, ?_⟩
+  convert h₄ using 1 <;> ring
+
+/-- Two probability vectors supported on [-1,1] match all moments through K;
+their first absolute moments differ by at least 3/(25K). -/
+theorem matchedPriors (K : ℕ) (hK : 0 < K) :
+    ∃ s : Finset Atom, ∃ u pos neg : Atom → ℝ,
+      (∀ i, 0 ≤ pos i ∧ 0 ≤ neg i) ∧ (∀ i ∈ s, |u i| ≤ 1) ∧
+      (∑ i ∈ s, pos i) = 1 ∧ (∑ i ∈ s, neg i) = 1 ∧
+      (∀ n ≤ K, ∑ i ∈ s, pos i * (u i)^n = ∑ i ∈ s, neg i * (u i)^n) ∧
+      3 / (25 * K : ℝ) ≤ (∑ i ∈ s, pos i * |u i|) - ∑ i ∈ s, neg i * |u i| := by
+  obtain ⟨pos, neg, h₀, hs, h₁, h₂, hm, hgap⟩ := priorsFromStencil K hK
+    (TranStencilConcrete.concrete_gap K) (TranStencilConcrete.concrete_mass K)
+  exact ⟨_, _, pos, neg, h₀, hs, h₁, h₂, fun n hn => hm n (by omega), hgap⟩
+
+end TranCritical.Stencil
+
+end
