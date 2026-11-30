@@ -8356,7 +8356,7 @@ noncomputable def centered (r : ℝ≥0) (n : ℕ) := (n:ℝ)-(r:ℝ)
 
 lemma poisson_nat_integral (r : ℝ≥0) : (∫ n : ℕ, (n:ℝ) ∂poissonMeasure r) = r := by
   rw [integral_poissonMeasure]
-  simpa only [mass,poissonMeasure_real_singleton,smul_eq_mul,mul_comm] using (first_moment r).tsum_eq
+  simpa only [OccupancyAbsoluteMoment.mass,poissonMeasure_real_singleton,smul_eq_mul,mul_comm] using (first_moment r).tsum_eq
 
 lemma centered_int (r : ℝ≥0) : Integrable (centered r) (poissonMeasure r) := (nat_integrable r).sub (integrable_const _)
 lemma centered_zero (r : ℝ≥0) : (∫ n, centered r n ∂poissonMeasure r) = 0 := by
