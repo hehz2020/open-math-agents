@@ -30,7 +30,10 @@ import Mathlib.Tactic.FinCases
 import Mathlib.MeasureTheory.Integral.Prod
 import Mathlib.Analysis.Calculus.Deriv.Pow
 import Mathlib.Analysis.Calculus.Deriv.Inv
+import Mathlib.MeasureTheory.Function.L2Space
 import Mathlib.Probability.Distributions.Poisson.Basic
+import Mathlib.MeasureTheory.Constructions.Pi
+import Mathlib.Analysis.Calculus.SmoothSeries
 import Mathlib.Analysis.SpecificLimits.Normed
 import Mathlib.Analysis.SpecialFunctions.Exponential
 import Mathlib.Analysis.Convex.Deriv
@@ -40,6 +43,23 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Data.Finset.Max
 import Mathlib.Order.Interval.Finset.Nat
+import Mathlib.MeasureTheory.Integral.DominatedConvergence
+import Mathlib.Analysis.Calculus.ParametricIntervalIntegral
+import Mathlib.Tactic
+import Mathlib.MeasureTheory.Integral.IntegralEqImproper
+import Mathlib.MeasureTheory.Measure.Lebesgue.EqHaar
+import Mathlib.MeasureTheory.Integral.Bochner.Set
+import Mathlib.Analysis.SpecialFunctions.PolarCoord
+import Mathlib.Tactic.IntervalCases
+import Mathlib.LinearAlgebra.Matrix.Notation
+import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
+import Mathlib.MeasureTheory.Function.LocallyIntegrable
+import Mathlib.Probability.Moments.Variance
+import Mathlib.MeasureTheory.Integral.Pi
+import Mathlib.Topology.Algebra.InfiniteSum.Real
+import Mathlib.MeasureTheory.Integral.Bochner.SumMeasure
+import Mathlib.Probability.Independence.Integration
+import Mathlib.Data.Nat.Choose.Sum
 
 /-! Checked intermediate results for multinomial total variation. The final theorem below is conditional. -/
 
@@ -312,287 +332,6 @@ theorem finish_with_localization
 
 #print axioms finish_with_localization
 end BanicLocalization
-
-/-! ## OfficialEdges -/
-
-namespace BanicEdges
-open Finset
-open scoped BigOperators
-noncomputable section
-private def countBin {N n : ℕ} (draw : Fin N → Fin n) (i : ℕ) : ℕ :=
-  (Finset.univ.filter fun j => (draw j).val = i).card
-
-private def linearStatistic {N n : ℕ} (draw : Fin N → Fin n) : ℕ :=
-  ∑ i ∈ Finset.range (n - 1),
-    ((countBin draw (i + 1) : ℤ) - (countBin draw i : ℤ)).natAbs
-
-/-- All labelled draws are equally likely, so their count vector
-has the uniform multinomial distribution. The statistic uses only
-consecutive bin pairs of the open chain. -/
-private noncomputable def linearVariance (N n : ℕ) : ℝ :=
-  let outcomes := (Finset.univ : Finset (Fin N → Fin n))
-  let mean := (∑ draw ∈ outcomes, (linearStatistic draw : ℝ)) / (n : ℝ) ^ N
-  (∑ draw ∈ outcomes, ((linearStatistic draw : ℝ) - mean) ^ 2) / (n : ℝ) ^ N
-
-
-private def avg {α : Type} [Fintype α] (f : α→ℝ) : ℝ := (∑ x, f x) / Fintype.card α
-private def cov {α : Type} [Fintype α] (f g : α→ℝ) : ℝ :=
-  avg (fun x => (f x-avg f)*(g x-avg g))
-
-private def binEdge (N n a b : ℕ) (x : Fin N→Fin n) : ℝ :=
-  (((countBin x b : ℤ)-(countBin x a : ℤ)).natAbs : ℝ)
-
-def pathCov (N n i j : ℕ) : ℝ :=
-  cov (binEdge N n i (i+1)) (binEdge N n j (j+1))
-
-private theorem avg_sum {ι α : Type} [Fintype α] (s : Finset ι) (f : ι→α→ℝ) :
-    avg (fun x => ∑ i∈s, f i x) = ∑ i∈s, avg (f i) := by
-  unfold avg
-  rw [sum_comm]
-  simp only [div_eq_mul_inv, sum_mul]
-
-private theorem cov_sum {ι α : Type} [Fintype α] (s : Finset ι) (f : ι→α→ℝ) :
-  cov (fun x => ∑ i∈s, f i x) (fun x => ∑ i∈s, f i x) =
-    ∑ i∈s, ∑ j∈s, cov (f i) (f j) := by
-  unfold cov
-  rw [avg_sum]
-  simp_rw [← sum_sub_distrib]
-  simp_rw [sum_mul, mul_sum]
-  rw [avg_sum]
-  exact sum_congr rfl fun i _ => avg_sum _ _
-
-theorem var_double (N n : ℕ) :
-    linearVariance N n = ∑ i∈range (n-1), ∑ j∈range (n-1), pathCov N n i j := by
-  unfold pathCov
-  rw [←cov_sum]
-  simp only [linearVariance, linearStatistic, binEdge, cov, avg, Fintype.card_fun,
-    Fintype.card_fin, Nat.cast_pow, Nat.cast_sum, sq]
-
-private theorem avg_map {α : Type} [Fintype α] (e : α ≃ α) (f : α → ℝ) :
-    avg (fun x => f (e x)) = avg f := by
-  unfold avg
-  rw [e.sum_comp]
-
-private theorem cov_map {α : Type} [Fintype α] (e : α ≃ α) (f g : α→ℝ) :
-    cov (fun x => f (e x)) (fun x => g (e x)) = cov f g := by
-  simp only [cov,avg_map e]
-  exact avg_map e (fun y => (f y-avg f)*(g y-avg g))
-
-private theorem perm_count {N n : ℕ} (σ : Equiv.Perm (Fin n)) (a : Fin n)
-    (x : Fin N→Fin n) : countBin (fun j => σ (x j)) (σ a).val = countBin x a.val := by
-  unfold countBin
-  simp [Fin.ext_iff.symm]
-
-private theorem cov_perm {N n : ℕ} (σ : Equiv.Perm (Fin n)) (a b c d : Fin n) :
-    cov (binEdge N n (σ a).val (σ b).val) (binEdge N n (σ c).val (σ d).val) =
-      cov (binEdge N n a.val b.val) (binEdge N n c.val d.val) := by
-  let e := (Equiv.refl (Fin N)).arrowCongr σ
-  have transEdge (u v : Fin n) :
-      (fun x => binEdge N n (σ u).val (σ v).val (e x)) = binEdge N n u.val v.val := by
-    funext x
-    have hx : e x = fun j => σ (x j) := rfl
-    simp only [hx, binEdge, perm_count]
-  have h := cov_map e (binEdge N n (σ a).val (σ b).val) (binEdge N n (σ c).val (σ d).val)
-  rw [transEdge,transEdge] at h
-  exact h.symm
-
-private theorem cov_commut (N n i j : ℕ) : pathCov N n i j = pathCov N n j i := by
-  unfold pathCov cov
-  simp_rw [mul_comm]
-
-private theorem realize {k n : ℕ} (hk : k ≤ n) (v : Fin k→Fin n) (hv : Function.Injective v) :
-    ∃ σ : Equiv.Perm (Fin n), ∀ a : Fin k, σ (a.castLE hk) = v a :=
-  Equiv.Perm.exists_extending_pair (fun a : Fin k => a.castLE hk) v
-    (by intro a b h; exact Fin.ext (congrArg (fun z : Fin n => z.val) h)) hv
-
-private theorem eq_diag {N n i : ℕ} (hi : i<n-1) :
-    pathCov N n i i = pathCov N n 0 0 := by
-  have hn : 2 ≤ n := by omega
-  let v0 : Fin n := ⟨i,by omega⟩
-  let v1 : Fin n := ⟨i+1,by omega⟩
-  let a0 : Fin 2 := 0
-  let a1 : Fin 2 := 1
-  let v : Fin 2→Fin n := ![v0,v1]
-  have hinj : Function.Injective v := by
-    intro a b h
-    have h' := congrArg Fin.val h
-    fin_cases a <;> fin_cases b <;> first | rfl | (simp [v,v0,v1] at h')
-  obtain ⟨σ,hσ⟩ := realize hn v hinj
-  have h0 : σ (a0.castLE hn) = v0 := hσ a0
-  have h1 : σ (a1.castLE hn) = v1 := hσ a1
-  have eq := cov_perm (N:=N) σ (a0.castLE hn) (a1.castLE hn) (a0.castLE hn) (a1.castLE hn)
-  rw [h0, h1] at eq
-  exact eq
-
-private theorem eq_adj {N n i : ℕ} (hi : i+1<n-1) :
-    pathCov N n i (i+1) = pathCov N n 0 1 := by
-  have hn : 3 ≤ n := by omega
-  let v0 : Fin n := ⟨i,by omega⟩
-  let v1 : Fin n := ⟨i+1,by omega⟩
-  let v2 : Fin n := ⟨i+2,by omega⟩
-  let a0 : Fin 3 := 0
-  let a1 : Fin 3 := 1
-  let a2 : Fin 3 := 2
-  let v : Fin 3→Fin n := ![v0,v1,v2]
-  have hinj : Function.Injective v := by
-    intro a b h
-    have h' := congrArg Fin.val h
-    fin_cases a <;> fin_cases b <;> first | rfl | (simp [v,v0,v1,v2] at h')
-  obtain ⟨σ,hσ⟩ := realize hn v hinj
-  have h0 : σ (a0.castLE hn) = v0 := hσ a0
-  have h1 : σ (a1.castLE hn) = v1 := hσ a1
-  have h2 : σ (a2.castLE hn) = v2 := hσ a2
-  have eq := cov_perm (N:=N) σ (a0.castLE hn) (a1.castLE hn) (a1.castLE hn) (a2.castLE hn)
-  rw [h0, h1, h2] at eq
-  exact eq
-
-private theorem eq_away {N n i j : ℕ} (hi : i+1<j) (hj : j<n-1) :
-    pathCov N n i j = pathCov N n 0 2 := by
-  have hn : 4 ≤ n := by omega
-  let v0 : Fin n := ⟨i,by omega⟩
-  let v1 : Fin n := ⟨i+1,by omega⟩
-  let v2 : Fin n := ⟨j,by omega⟩
-  let v3 : Fin n := ⟨j+1,by omega⟩
-  let a0 : Fin 4 := 0
-  let a1 : Fin 4 := 1
-  let a2 : Fin 4 := 2
-  let a3 : Fin 4 := 3
-  let v : Fin 4→Fin n := ![v0,v1,v2,v3]
-  have hinj : Function.Injective v := by
-    intro a b h
-    have h' := congrArg Fin.val h
-    fin_cases a <;> fin_cases b <;> first | rfl | (simp [v,v0,v1,v2,v3] at h' <;> omega)
-  obtain ⟨σ,hσ⟩ := realize hn v hinj
-  have h0 : σ (a0.castLE hn) = v0 := hσ a0
-  have h1 : σ (a1.castLE hn) = v1 := hσ a1
-  have h2 : σ (a2.castLE hn) = v2 := hσ a2
-  have h3 : σ (a3.castLE hn) = v3 := hσ a3
-  have eq := cov_perm (N:=N) σ (a0.castLE hn) (a1.castLE hn) (a2.castLE hn) (a3.castLE hn)
-  rw [h0, h1, h2, h3] at eq
-  exact eq
-private theorem cov_ordered {N n i j : ℕ} (hi : i<n-1) (hj : j<n-1) (hle : i ≤ j) :
-    pathCov N n i j = if i=j then pathCov N n 0 0 else
-      if Nat.dist i j=1 then pathCov N n 0 1 else pathCov N n 0 2 := by
-  by_cases h : i=j
-  · subst j; simp [eq_diag hi]
-  · rw [if_neg h]
-    by_cases ha : j=i+1
-    · subst j
-      simp [Nat.dist, eq_adj hj]
-    · have haway : i+1<j := by omega
-      have hdist : Nat.dist i j ≠ 1 := by unfold Nat.dist; omega
-      simp [hdist, eq_away haway hj]
-
-private theorem covariance_classes {N n i j : ℕ} (hi : i<n-1) (hj : j<n-1) :
-    pathCov N n i j = if i=j then pathCov N n 0 0 else
-      if Nat.dist i j=1 then pathCov N n 0 1 else pathCov N n 0 2 := by
-  rcases le_total i j with h|h
-  · exact cov_ordered hi hj h
-  · rw [cov_commut N n i j]
-    simpa only [(eq_comm : j=i ↔ i=j), Nat.dist_comm j i] using (cov_ordered (N:=N) hj hi h)
-private lemma path_forward (M : ℕ) (a : ℝ) :
-    (∑ i ∈ range M, ∑ j ∈ range M, if j = i+1 then a else 0) =
-    ((M-1 : ℕ) : ℝ) * a := by
-  cases M with
-  | zero => simp
-  | succ k =>
-    simp only [sum_ite_eq', mem_range, Nat.succ_sub_one]
-    rw [sum_range_succ]
-    simp only [lt_self_iff_false, if_false, add_zero]
-    calc
-      _ = ∑ _i ∈ range k, a := sum_congr rfl (fun i hi => by
-        have h := mem_range.mp hi
-        simp [show i+1 < k+1 by omega])
-      _ = _ := by simp
-
-/-- Multiplicities for ordered pairs of edges of an open chain with M edges. -/
-theorem edge_pair_multiplicity (M : ℕ) (f : ℕ → ℕ → ℝ) (P Q R : ℝ)
-    (hf : ∀ i < M, ∀ j < M, f i j =
-      if i = j then P else if Nat.dist i j = 1 then Q else R) :
-    (∑ i ∈ range M, ∑ j ∈ range M, f i j) =
-    (M:ℝ)*P + 2*((M-1:ℕ):ℝ)*Q + ((M-1:ℕ):ℝ)*((M-2:ℕ):ℝ)*R := by
-  let a := Q - R
-  let b := P - R
-  have hsplit (i j : ℕ) (hi : i < M) (hj : j < M) : f i j =
-      R + (if j = i then b else 0) + (if j = i+1 then a else 0) +
-        (if i = j+1 then a else 0) := by
-    rw [hf i hi j hj]
-    dsimp [a,b]
-    by_cases h : i=j
-    · subst j
-      simp
-    by_cases hu : j=i+1
-    · have hd : Nat.dist i j = 1 := by unfold Nat.dist; omega
-      have hd' : i ≠ j+1 := by omega
-      rw [if_neg h, if_pos hd, if_neg (Ne.symm h), if_pos hu, if_neg hd']; ring
-    by_cases hv : i=j+1
-    · have hd : Nat.dist i j = 1 := by unfold Nat.dist; omega
-      rw [if_neg h, if_pos hd, if_neg (Ne.symm h), if_neg hu, if_pos hv]; ring
-    · have hd : Nat.dist i j ≠ 1 := by unfold Nat.dist; omega
-      rw [if_neg h, if_neg hd, if_neg (Ne.symm h), if_neg hu, if_neg hv]; ring
-  have hdiag : (∑ i ∈ range M, ∑ j ∈ range M, if j=i then b else 0) = M*b := by
-    simp only [sum_ite_eq', mem_range]
-    calc
-      _ = ∑ _i ∈ range M, b := sum_congr rfl (fun i hi => if_pos (mem_range.mp hi))
-      _ = _ := by simp
-  have hback : (∑ i ∈ range M, ∑ j ∈ range M, if i=j+1 then a else 0) =
-      ((M-1:ℕ):ℝ)*a := by
-    rw [sum_comm]
-    exact path_forward M a
-  calc
-    _ = ∑ i ∈ range M, ∑ j ∈ range M,
-        (R + (if j=i then b else 0) + (if j=i+1 then a else 0) +
-        (if i=j+1 then a else 0)) := sum_congr rfl (fun i hi =>
-            sum_congr rfl (fun j hj => hsplit i j (mem_range.mp hi) (mem_range.mp hj)))
-    _ = _ := by
-      simp only [sum_add_distrib, hdiag, hback, path_forward]
-      simp only [sum_const, card_range, nsmul_eq_mul]
-      dsimp [a,b]
-      cases M with
-      | zero => simp
-      | succ m => cases m with
-        | zero => simp
-        | succ k => simp [Nat.cast_add, Nat.cast_one]; ring
-
-
-/-- Exact ordered-edge variance decomposition, valid also when fewer than four bins
-exist. Terms of absent edge classes then have coefficient zero. -/
-theorem linearVariance_edge_decomposition (N n : ℕ) :
-    linearVariance N n =
-      ((n-1:ℕ):ℝ)*pathCov N n 0 0 +
-      2*((n-2:ℕ):ℝ)*pathCov N n 0 1 +
-      ((n-2:ℕ):ℝ)*((n-3:ℕ):ℝ)*pathCov N n 0 2 := by
-  rw [var_double]
-  have h := edge_pair_multiplicity (n-1) (pathCov N n)
-    (pathCov N n 0 0) (pathCov N n 0 1) (pathCov N n 0 2)
-    (fun _ hi _ hj => covariance_classes hi hj)
-  have h₁ : n-1-1 = n-2 := by omega
-  have h₂ : n-1-2 = n-3 := by omega
-  simpa only [h₁,h₂] using h
-
-#print axioms linearVariance_edge_decomposition
-
-private abbrev recoverMax {P : ℕ → ℕ → Prop} {Q : ℝ → ℝ → ℕ → Prop}
-    (_ : (type_of% @OMA.S_arxiv_2611_14735.main) =
-       (∃ a b : ℝ, 0 < a ∧ a ≤ b ∧ ∃ k : ℕ, 0 < k ∧ ∀ N : ℕ, k ≤ N →
-           (∃ n : ℕ, P N n) ∧ Q a b N)) := P
-
-private abbrev maxP : ℕ → ℕ → Prop := recoverMax rfl
-private abbrev recoverV {V : ℕ → ℕ → ℝ}
-    (_ : maxP = (fun (N n : ℕ) => 2 ≤ n ∧ ∀ m : ℕ, 2 ≤ m → V N m ≤ V N n)) := V
-
-noncomputable abbrev officialVariance : ℕ → ℕ → ℝ := recoverV rfl
-
-theorem official_variance_decomposition (N n : ℕ) :
-    officialVariance N n =
-      ((n-1:ℕ):ℝ)*pathCov N n 0 0 +
-      2*((n-2:ℕ):ℝ)*pathCov N n 0 1 +
-      ((n-2:ℕ):ℝ)*((n-3:ℕ):ℝ)*pathCov N n 0 2 :=
-  linearVariance_edge_decomposition N n
-
-#print axioms official_variance_decomposition
-end
-end BanicEdges
 
 /-! ## SparseVariance -/
 
@@ -2369,38 +2108,38 @@ end BanicFourier
 namespace BanicFourier
 open scoped BigOperators
 noncomputable section
-private def jump (t : ℝ) : ℂ := Complex.exp ((t:ℂ)*Complex.I)-1
-private theorem jump_re (t : ℝ) : (jump t).re = Real.cos t-1 := by
-  simp [jump,Complex.exp_mul_I,Complex.cos_ofReal_re,Complex.sin_ofReal_re]
-private theorem jump_norm (t : ℝ) : ‖jump t‖^2 = -2*(jump t).re := by
+private def centeredUnitCharacter (t : ℝ) : ℂ := Complex.exp ((t:ℂ)*Complex.I)-1
+private theorem jump_re (t : ℝ) : (centeredUnitCharacter t).re = Real.cos t-1 := by
+  simp [centeredUnitCharacter,Complex.exp_mul_I,Complex.cos_ofReal_re,Complex.sin_ofReal_re]
+private theorem jump_norm (t : ℝ) : ‖centeredUnitCharacter t‖^2 = -2*(centeredUnitCharacter t).re := by
   rw [jump_re,Complex.sq_norm]
-  simp [jump,Complex.normSq_apply,Complex.exp_mul_I,Complex.cos_ofReal_re,Complex.sin_ofReal_re]
+  simp [centeredUnitCharacter,Complex.normSq_apply,Complex.exp_mul_I,Complex.cos_ofReal_re,Complex.sin_ofReal_re]
   nlinarith [Real.sin_sq_add_cos_sq t]
-private theorem jump_taylor (t : ℝ) : ‖jump t-(t:ℂ)*Complex.I‖ ≤ 3*t^2 := by
+private theorem jump_taylor (t : ℝ) : ‖centeredUnitCharacter t-(t:ℂ)*Complex.I‖ ≤ 3*t^2 := by
   have ht : ‖(t:ℂ)*Complex.I‖ = |t| := by simp
   by_cases h : |t| ≤ 1
   · have hh := Complex.norm_exp_sub_one_sub_id_le (x:=(t:ℂ)*Complex.I) (ht.trans_le h)
-    change ‖jump t-(t:ℂ)*Complex.I‖ ≤ _ at hh
+    change ‖centeredUnitCharacter t-(t:ℂ)*Complex.I‖ ≤ _ at hh
     rw [ht, sq_abs] at hh
     nlinarith [sq_nonneg t]
-  · have hx : ‖jump t‖ ≤ 2 := by
+  · have hx : ‖centeredUnitCharacter t‖ ≤ 2 := by
       have := norm_sub_le (Complex.exp ((t:ℂ)*Complex.I)) 1
-      norm_num [jump] at this ⊢
+      norm_num [centeredUnitCharacter] at this ⊢
       exact this
-    have hw := norm_sub_le (jump t) ((t:ℂ)*Complex.I)
+    have hw := norm_sub_le (centeredUnitCharacter t) ((t:ℂ)*Complex.I)
     rw [ht] at hw
     nlinarith [mul_nonneg (show 0 ≤ |t|-1 by linarith) (show 0 ≤ |t|+2 by positivity),sq_abs t]
 
-private def symbol {ι : Type*} [Fintype ι] (w θ : ι → ℝ) : ℂ := ∑ i, (w i : ℂ) * jump (θ i)
+private def symbol {ι : Type*} [Fintype ι] (w θ : ι → ℝ) : ℂ := ∑ i, (w i : ℂ) * centeredUnitCharacter (θ i)
 
 private theorem symbol_dissipation {ι : Type*} [Fintype ι] (w θ : ι → ℝ) (hw : ∀ i, 0 ≤ w i) :
     ‖symbol w θ‖^2 ≤ (∑ i, w i)*(-2*(symbol w θ).re) := by
-  have h1 : ‖symbol w θ‖ ≤ ∑ i, w i*‖jump (θ i)‖ := by
+  have h1 : ‖symbol w θ‖ ≤ ∑ i, w i*‖centeredUnitCharacter (θ i)‖ := by
     unfold symbol
     simpa [norm_mul,Real.norm_eq_abs,abs_of_nonneg,hw] using
-      norm_sum_le (Finset.univ : Finset ι) (fun i => (w i : ℂ)*jump (θ i))
-  have h2 := Finset.sum_sq_le_sum_mul_sum_of_sq_le_mul (r:=fun i => w i*‖jump (θ i)‖)
-    (f:=w) (g:=fun i => w i*‖jump (θ i)‖^2) Finset.univ (fun i _ => hw i)
+      norm_sum_le (Finset.univ : Finset ι) (fun i => (w i : ℂ)*centeredUnitCharacter (θ i))
+  have h2 := Finset.sum_sq_le_sum_mul_sum_of_sq_le_mul (r:=fun i => w i*‖centeredUnitCharacter (θ i)‖)
+    (f:=w) (g:=fun i => w i*‖centeredUnitCharacter (θ i)‖^2) Finset.univ (fun i _ => hw i)
     (fun i _ => mul_nonneg (hw i) (sq_nonneg _)) (fun i _ => by ring_nf; rfl)
   refine ((pow_le_pow_left₀ (norm_nonneg _) h1 2).trans h2).trans_eq ?_
   congr 1
@@ -2416,7 +2155,7 @@ private theorem symbol_size {ι : Type*} [Fintype ι] (w θ : ι → ℝ) (hw : 
   have hzero : ∑ i,(w i : ℂ)*((θ i:ℂ)*Complex.I)=0 := by
     simp_rw [← mul_assoc,← Complex.ofReal_mul]
     rw [← Finset.sum_mul, ← Complex.ofReal_sum,h0]; simp
-  have eq : symbol w θ = ∑ i,(w i : ℂ)*(jump (θ i)-(θ i:ℂ)*Complex.I) := by
+  have eq : symbol w θ = ∑ i,(w i : ℂ)*(centeredUnitCharacter (θ i)-(θ i:ℂ)*Complex.I) := by
     simp only [mul_sub,Finset.sum_sub_distrib,hzero,sub_zero,symbol]
   rw [eq, Finset.mul_sum]
   refine (norm_sum_le ..).trans (Finset.sum_le_sum ?_)
@@ -2505,7 +2244,7 @@ theorem fiveJump_characteristic_compare {N n k : ℕ} (hN : 6 ≤ N) (hn : 16 �
 end
 end BanicFourier
 
-/-! ## FiveJumpIntegral -/
+/-! ## FourierDampingIntegral -/
 
 namespace BanicFourier
 open MeasureTheory Set Real
@@ -2670,7 +2409,7 @@ theorem mass_cell_upper (c : ℝ) (hc : 0 ≤ c) (k : ℕ) {l r t : ℝ}
 
 end OMA.OccupancyScores
 
-/-! ## PoissonScoreMoments -/
+/-! ## JointPoissonRisk -/
 
 namespace OMA.OccupancyScores
 
@@ -2745,6 +2484,387 @@ theorem poisson_second_score_numerator_moment (u : ℝ≥0) :
 #print axioms poisson_second_score_numerator_moment
 
 end OMA.OccupancyScores
+
+namespace OMA.JointPoisson
+
+open MeasureTheory ProbabilityTheory
+open scoped NNReal
+
+abbrev Counts (r : ℕ) := Fin r → ℕ
+
+noncomputable def law (r : ℕ) (u : ℝ≥0) : Measure (Counts r) :=
+  Measure.pi (fun _ : Fin r => poissonMeasure u)
+
+instance (r : ℕ) (t : ℝ≥0) : IsProbabilityMeasure (law r t) := by unfold law; infer_instance
+
+def total {r : ℕ} (x : Counts r) : ℕ := ∑ i, x i
+
+noncomputable def coefficient {r : ℕ} (x : Counts r) : ℝ :=
+  ∏ i, ((x i).factorial : ℝ)⁻¹
+
+noncomputable def prob {r : ℕ} (x : Counts r) (t : ℝ) : ℝ :=
+  coefficient x * Real.exp (-(r:ℝ)*t) * t^(total x)
+
+theorem coefficient_nonneg {r : ℕ} (x : Counts r) : 0 ≤ coefficient x :=
+  Finset.prod_nonneg fun _ _ => by positivity
+
+theorem law_atom (r : ℕ) (t : ℝ≥0) (x : Counts r) :
+    (law r t).real {x} = prob x t := by
+  classical
+  rw [law, measureReal_def, Measure.pi_singleton, ENNReal.toReal_prod]
+  simp only [← measureReal_def, poissonMeasure_real_singleton, div_eq_mul_inv,
+    Finset.prod_mul_distrib, Finset.prod_const, Finset.card_univ, Fintype.card_fin,
+    Finset.prod_pow_eq_pow_sum, prob, coefficient, total]
+  rw [← Real.exp_nat_mul]
+  ring_nf
+
+theorem summable_atoms (r : ℕ) (t : ℝ≥0) : Summable (fun x : Counts r => prob x t) := by
+  simp_rw [← law_atom]
+  change Summable fun x : Counts r => ((law r t) {x}).toReal
+  apply ENNReal.summable_toReal
+  rw [← measure_iUnion (fun _ _ hij => Set.disjoint_singleton.mpr hij)
+    (fun x : Counts r => measurableSet_singleton x)]
+  apply measure_ne_top
+
+/-- The product of inverse factorials supplies every finite exponential
+moment, before normalizing the mass. -/
+theorem summable_powers (r : ℕ) {b : ℝ} (hb : 0 ≤ b) :
+    Summable (fun x : Counts r => coefficient x * b^(total x)) := by
+  have h := (summable_atoms r ⟨b,hb⟩).mul_left (Real.exp ((r:ℝ)*b))
+  convert! h using 1
+  funext x
+  change coefficient x * b^(total x) = Real.exp ((r:ℝ)*b) * (coefficient x * Real.exp (-(r:ℝ)*b) * b^(total x))
+  rw [show -(r:ℝ)*b = -((r:ℝ)*b) by ring, Real.exp_neg]
+  field_simp
+
+theorem nat_plus_one_le_exp (n : ℕ) : (n:ℝ)+1 ≤ (2:ℝ)^n := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [Nat.cast_succ,pow_succ]
+    have hn : 1 ≤ (2:ℝ)^n := one_le_pow₀ (by norm_num)
+    linarith
+
+theorem summable_polynomial_powers (r d : ℕ) {b : ℝ} (hb : 0 ≤ b) :
+    Summable (fun x : Counts r => coefficient x * ((total x:ℝ)+1)^d * b^(total x)) := by
+  apply Summable.of_nonneg_of_le
+  · intro x
+    exact mul_nonneg (mul_nonneg (coefficient_nonneg x) (by positivity)) (pow_nonneg hb _)
+  · intro x
+    have h := pow_le_pow_left₀ (show 0 ≤ ((total x:ℝ)+1) by positivity) (nat_plus_one_le_exp _) d
+    calc
+      _ ≤ coefficient x * ((2:ℝ)^total x)^d * b^total x :=
+        mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left h (coefficient_nonneg x)) (pow_nonneg hb _)
+      _ = coefficient x * (2^d*b)^total x := by rw [mul_pow, ← pow_mul, ← pow_mul, Nat.mul_comm]; ring
+  · exact summable_powers r (mul_nonneg (by positivity) hb)
+
+noncomputable def mass (c r : ℝ) (s : ℕ) (t : ℝ) : ℝ :=
+  c * Real.exp (-r*t) * t^s
+
+noncomputable def score₁ (r : ℝ) (s : ℕ) (t : ℝ) : ℝ := (s:ℝ)/t - r
+
+noncomputable def score₂ (r : ℝ) (s : ℕ) (t : ℝ) : ℝ :=
+  (((s:ℝ)-r*t)^2-s) / t^2
+
+theorem mass_deriv (c r : ℝ) (s : ℕ) (t : ℝ) (ht : t ≠ 0) :
+    HasDerivAt (mass c r s) (mass c r s t * score₁ r s t) t := by
+  have h := (((hasDerivAt_id' t).const_mul (-r)).exp.const_mul c).mul
+    ((hasDerivAt_id' t).pow s)
+  convert! h using 1
+  simp only [mass, score₁, Pi.pow_apply, Pi.mul_apply, mul_one]
+  cases s with
+  | zero => simp <;> ring
+  | succ k =>
+    simp only [Nat.succ_sub_one, Nat.cast_succ, pow_succ]
+    field_simp
+    ring
+
+theorem score₁_deriv (r : ℝ) (s : ℕ) (t : ℝ) (ht : t ≠ 0) :
+    HasDerivAt (score₁ r s) (-(s:ℝ)/t^2) t := by
+  convert! ((hasDerivAt_const t (s:ℝ)).div (hasDerivAt_id' t) ht).sub_const r using 1
+  ring
+
+theorem mass_deriv₂ (c r : ℝ) (s : ℕ) (t : ℝ) (ht : t ≠ 0) :
+    HasDerivAt (fun u => mass c r s u * score₁ r s u)
+      (mass c r s t * score₂ r s t) t := by
+  convert! (mass_deriv c r s t ht).mul (score₁_deriv r s t ht) using 1
+  try dsimp [score₁,score₂]
+  field_simp
+  ring
+
+
+variable {r : ℕ}
+
+noncomputable def major (M b : ℝ) (d : ℕ) (x : Counts r) : ℝ :=
+  M*(coefficient x * ((total x:ℝ)+1)^d * b^(total x))
+
+private theorem major_summable (M : ℝ) (d : ℕ) {b : ℝ} (hb : 0 ≤ b) :
+    Summable (major (r := r) M b d) :=
+  (summable_polynomial_powers r d hb).mul_left M
+
+private theorem weighted_bound {f : Counts r → ℝ} {a b t A : ℝ} (d : ℕ)
+    (ha : 0 < a) (ht : t ∈ Set.Ioo a b)
+    (hf : ∀ x, |f x| ≤ A*((total x:ℝ)+1)^d) (x : Counts r) :
+    |f x * prob x t| ≤ major A b d x := by
+  obtain ⟨hta,htb⟩ := ht
+  have ht0 := ha.trans hta
+  have he : Real.exp (-(r:ℝ)*t) ≤ 1 := by
+    apply Real.exp_le_one_iff.mpr
+    nlinarith [mul_nonneg (Nat.cast_nonneg (α := ℝ) r) ht0.le]
+  have hp : 0 ≤ prob x t :=
+    mul_nonneg (mul_nonneg (coefficient_nonneg x) (Real.exp_pos _).le) (pow_nonneg ht0.le _)
+  rw [abs_mul,abs_of_nonneg hp]
+  have hb : prob x t ≤ coefficient x * b^(total x) := by
+    unfold prob
+    calc
+      _ ≤ (coefficient x * 1) * b^(total x) := by
+        apply mul_le_mul (mul_le_mul_of_nonneg_left he (coefficient_nonneg x))
+          (pow_le_pow_left₀ ht0.le htb.le _) (pow_nonneg ht0.le _)
+        simpa using coefficient_nonneg x
+      _ = _ := by ring
+  calc
+    _ ≤ (A * ((total x:ℝ)+1)^d) * (coefficient x * b^(total x)) :=
+      mul_le_mul (hf x) hb hp ((abs_nonneg _).trans (hf x))
+    _ = _ := by dsimp [major]; ring
+
+private theorem score_bound (r n : ℕ) {a b t : ℝ} (ha : 0 < a) (ht : t ∈ Set.Ioo a b) :
+    |score₁ r n t| ≤ ((r:ℝ)+1/a)*((n:ℝ)+1) := by
+  have ht0 := ha.trans ht.1
+  have hn : 0 ≤ (n:ℝ) := by positivity
+  have hr : 0 ≤ (r:ℝ) := by positivity
+  calc
+    _ ≤ |(n:ℝ)/t| + |(r:ℝ)| := abs_sub _ _
+    _ ≤ (n:ℝ)/a + r := by
+      rw [abs_of_nonneg (div_nonneg hn ht0.le),abs_of_nonneg hr]
+      exact add_le_add (div_le_div_of_nonneg_left hn ha ht.1.le) le_rfl
+    _ ≤ _ := by
+      rw [div_eq_mul_inv,one_div]
+      nlinarith [mul_nonneg hr hn,inv_nonneg.mpr ha.le]
+
+private theorem score_two_bound (r n : ℕ) {a b t : ℝ} (ha : 0 < a) (ht : t ∈ Set.Ioo a b) :
+    |score₂ r n t| ≤ (((r:ℝ)+1/a)^2+1/a^2)*((n:ℝ)+1)^2 := by
+  have ht0 := ha.trans ht.1
+  have hn : 0 ≤ (n:ℝ) := by positivity
+  have hr : 0 ≤ (r:ℝ) := by positivity
+  have heq : score₂ r n t = (score₁ r n t)^2-(n:ℝ)/t^2 := by
+    dsimp [score₁,score₂]; field_simp [ht0.ne']
+  have hsq : (score₁ r n t)^2 ≤ (((r:ℝ)+1/a)*((n:ℝ)+1))^2 := by
+    simpa only [sq_abs] using pow_le_pow_left₀ (abs_nonneg _) (score_bound r n ha ht) 2
+  have hfra : (n:ℝ)/t^2 ≤ (n:ℝ)/a^2 :=
+    div_le_div_of_nonneg_left hn (by positivity) (pow_le_pow_left₀ ha.le ht.1.le 2)
+  rw [heq]
+  calc
+    _ ≤ |(score₁ r n t)^2|+|(n:ℝ)/t^2| := abs_sub _ _
+    _ ≤ (((r:ℝ)+1/a)*((n:ℝ)+1))^2+(n:ℝ)/a^2 := by
+      rw [abs_of_nonneg (sq_nonneg _),abs_of_nonneg (div_nonneg hn (sq_nonneg t))]
+      linarith
+    _ ≤ (((r:ℝ)+1/a)*((n:ℝ)+1))^2+((n:ℝ)+1)^2/a^2 := by
+      gcongr
+      nlinarith [sq_nonneg (n:ℝ)]
+    _ = _ := by ring
+
+private theorem weight_score_bound {f : Counts r → ℝ} {a b t A C : ℝ} (d k : ℕ)
+    (ha : 0 < a) (ht : t ∈ Set.Ioo a b) (hC : 0 ≤ C)
+    (hf : ∀ x, |f x| ≤ A*((total x:ℝ)+1)^d) (x : Counts r) {v : ℝ}
+    (hv : |v| ≤ C*((total x:ℝ)+1)^k) :
+    |f x * (prob x t * v)| ≤ major (A*C) b (d+k) x := by
+  rw [← mul_assoc,abs_mul]
+  calc
+    _ ≤ major A b d x * (C*((total x:ℝ)+1)^k) :=
+      mul_le_mul (weighted_bound d ha ht hf x) hv (abs_nonneg _) ((abs_nonneg _).trans (weighted_bound d ha ht hf x))
+    _ = _ := by dsimp [major]; rw [pow_add]; ring
+
+noncomputable def testMean (f : Counts r → ℝ) (t : ℝ) : ℝ := ∑' x, f x * prob x t
+
+noncomputable def testFirst (f : Counts r → ℝ) (t : ℝ) : ℝ :=
+  ∑' x, f x * (prob x t * score₁ r (total x) t)
+
+noncomputable def testSecond (f : Counts r → ℝ) (t : ℝ) : ℝ :=
+  ∑' x, f x * (prob x t * score₂ r (total x) t)
+
+/-- Both differentiations of a polynomial-growth joint Poisson test function
+are legitimate on the positive rate axis. The index type comprises all
+r-dimensional count vectors. The first and second derivatives use the actual
+joint Poisson score for their total count. -/
+theorem deriv_testMean {f : Counts r → ℝ} (d : ℕ) (A t : ℝ) (ht : 0 < t)
+    (hf : ∀ x, |f x| ≤ A*((total x:ℝ)+1)^d) :
+    HasDerivAt (testMean f) (testFirst f t) t ∧
+      HasDerivAt (testFirst f) (testSecond f t) t := by
+  let a := t/2
+  let b := t+1
+  have ha : 0 < a := by dsimp [a]; linarith
+  have htb : t ∈ Set.Ioo a b := by constructor <;> dsimp [a,b] <;> linarith
+  have hb := (ha.trans htb.1).trans htb.2
+  let C := (r:ℝ)+1/a
+  let D := C^2+1/a^2
+  have hC : 0 ≤ C := by dsimp [C]; positivity
+  have hD : 0 ≤ D := by dsimp [D]; positivity
+  have h₁ (x : Counts r) (y : ℝ) (hy : y ∈ Set.Ioo a b) :
+      ‖f x * (prob x y * score₁ r (total x) y)‖ ≤ major (A*C) b (d+1) x := by
+    apply weight_score_bound d 1 ha hy hC hf
+    simpa only [pow_one] using score_bound r (total x) ha hy
+  have h₂ (x : Counts r) (y : ℝ) (hy : y ∈ Set.Ioo a b) :
+      ‖f x * (prob x y * score₂ r (total x) y)‖ ≤ major (A*D) b (d+2) x := by
+    exact weight_score_bound d 2 ha hy hD hf x (score_two_bound r (total x) ha hy)
+  constructor
+  · apply hasDerivAt_tsum_of_isPreconnected (major_summable (A*C) (d+1) hb.le)
+      isOpen_Ioo isPreconnected_Ioo _ h₁ htb _ htb
+    · intro x y hy
+      exact (mass_deriv (coefficient x) r (total x) y (ha.trans hy.1).ne').const_mul (f x)
+    · exact (major_summable A d hb.le).of_norm_bounded (weighted_bound d ha htb hf)
+  · apply hasDerivAt_tsum_of_isPreconnected (major_summable (A*D) (d+2) hb.le)
+      isOpen_Ioo isPreconnected_Ioo _ h₂ htb _ htb
+    · intro x y hy
+      exact (mass_deriv₂ (coefficient x) r (total x) y (ha.trans hy.1).ne').const_mul (f x)
+    · exact (major_summable (A*C) (d+1) hb.le).of_norm_bounded (fun x => h₁ x t htb)
+
+/-- The count-vector sum is the actual expectation for the product of r
+Poisson measures, even under Mathlib's convention on divergent integrals. -/
+theorem integral_eq_testMean (u : ℝ≥0) (f : Counts r → ℝ) :
+    (∫ x, f x ∂(law r u)) = testMean f u := by
+  classical
+  calc
+    _ = ∫ x, f x ∂(Measure.sum (fun y : Counts r => (law r u) {y} • Measure.dirac y)) := by
+      rw [Measure.sum_smul_dirac]
+    _ = ∑' x : Counts r, ((law r u) {x}).toReal • f x :=
+      integral_sum_dirac (fun x => measure_ne_top _ _)
+    _ = testMean f u := by
+      unfold testMean
+      apply tsum_congr
+      intro x
+      rw [← measureReal_def, law_atom, smul_eq_mul, mul_comm]
+
+private theorem poisson_zero_atom : poissonMeasure 0 = Measure.dirac 0 := by
+  apply Measure.ext_of_singleton
+  intro x
+  cases x with
+  | zero => simp [poissonMeasure_singleton]
+  | succ x => simp [poissonMeasure_singleton]
+
+theorem total_hasLaw (r : ℕ) (u : ℝ≥0) :
+    HasLaw (total (r := r)) (poissonMeasure (r*u)) (law r u) := by
+  classical
+  let X : Fin r → Counts r → ℕ := fun i x => x i
+  have indep : iIndepFun X (law r u) :=
+    iIndepFun_pi (μ := fun _ : Fin r => poissonMeasure u) (X := fun _ => id) (fun _ => aemeasurable_id)
+  have eval (i : Fin r) : HasLaw (X i) (poissonMeasure u) (law r u) :=
+    ⟨(measurable_pi_apply i).aemeasurable,(measurePreserving_eval (fun _ : Fin r => poissonMeasure u) i).map_eq⟩
+  have hs (a : Finset (Fin r)) :
+      HasLaw (∑ i ∈ a, X i) (poissonMeasure (a.card*u)) (law r u) := by
+    induction a using Finset.induction_on with
+    | empty =>
+      simp only [Finset.sum_empty, Finset.card_empty, Nat.cast_zero, zero_mul, poisson_zero_atom]
+      refine ⟨measurable_const.aemeasurable,?_⟩
+      change (law r u).map (fun _ => 0) = _
+      simp [Measure.map_const]
+    | @insert i a hi ih =>
+      have hi' := (indep.indepFun_finsetSum_of_notMem (fun j => measurable_pi_apply j) hi).symm
+      have h := hi'.hasLaw_add_poissonMeasure (eval i) ih
+      simpa [Finset.sum_insert hi, Finset.card_insert_of_notMem hi, add_mul, add_comm] using h
+  have hx : (∑ i, X i) = total := by
+    funext x
+    simp [Finset.sum_apply, total, X]
+  simpa only [hx, Finset.card_univ, Fintype.card_fin] using hs Finset.univ
+
+/-- The joint first and second score sums agree with expectations against the
+independent product measure, including their sign conventions. -/
+theorem derivative_integrals (u : ℝ≥0) (f : Counts r → ℝ) :
+    testFirst f u = ∫ x, f x * score₁ r (total x) u ∂(law r u) ∧
+    testSecond f u = ∫ x, f x * score₂ r (total x) u ∂(law r u) := by
+  constructor <;> rw [integral_eq_testMean] <;> simp only [testFirst, testSecond, testMean] <;>
+    apply tsum_congr <;> intro x <;> ring
+
+/-- Joint product Poisson likelihood score squared norms at any positive rate. -/
+theorem score_sq_integrals (r : ℕ) (u : ℝ≥0) (hu : 0 < (u:ℝ)) :
+    (∫ x, (score₁ r (total x) u)^2 ∂(law r u)) = (r:ℝ)/u ∧
+    (∫ x, (score₂ r (total x) u)^2 ∂(law r u)) = 2*((r:ℝ)/u)^2 := by
+  have h₁ := (OMA.OccupancyScores.poisson_centered_second_moment (r*u)).tsum_eq
+  have h₂ := (OMA.OccupancyScores.poisson_second_score_numerator_moment (r*u)).tsum_eq
+  simp only [NNReal.coe_mul, NNReal.coe_natCast] at h₁ h₂
+  have push (g : ℕ → ℝ) :
+      (∫ x, g (total x) ∂(law r u)) = ∫ n, g n ∂(poissonMeasure (r*u)) :=
+    (total_hasLaw r u).integral_comp (f:=g) (Measurable.of_discrete.aestronglyMeasurable)
+  have std₁ : (∫ x, ((total x:ℝ)-(r:ℝ)*u)^2 ∂(law r u)) = (r:ℝ)*u := by
+    rw [push (fun n => ((n:ℝ)-(r:ℝ)*u)^2), integral_poissonMeasure]
+    simpa only [smul_eq_mul, poissonMeasure_real_singleton, NNReal.coe_mul, NNReal.coe_natCast] using h₁
+  have std₂ : (∫ x, (((total x:ℝ)-(r:ℝ)*u)^2-(total x:ℝ))^2 ∂(law r u)) = 2*((r:ℝ)*u)^2 := by
+    rw [push (fun n => (((n:ℝ)-(r:ℝ)*u)^2-(n:ℝ))^2), integral_poissonMeasure]
+    simpa only [smul_eq_mul, poissonMeasure_real_singleton, NNReal.coe_mul, NNReal.coe_natCast] using h₂
+  have alg (n : ℕ) : (score₁ r n u)^2 = ((n:ℝ)-(r:ℝ)*u)^2/u^2 := by
+    unfold score₁
+    field_simp
+  constructor
+  · simp_rw [alg]
+    rw [integral_div, std₁]
+    field_simp
+  · simp_rw [score₂, div_pow]
+    rw [integral_div, std₂]
+    field_simp
+    <;> ring
+
+/-- Polynomial growth suffices for integrability against the actual joint Poisson law. -/
+theorem integrable_polygrowth {f : Counts r → ℝ} (u : ℝ≥0) (hu : 0 < (u:ℝ))
+    (d : ℕ) (A : ℝ) (hf : ∀ x, |f x| ≤ A*((total x:ℝ)+1)^d) :
+    Integrable f (law r u) := by
+  classical
+  let a := (u:ℝ)/2
+  let b := (u:ℝ)+1
+  have ha : 0 < a := by dsimp [a]; linarith
+  have ht : (u:ℝ) ∈ Set.Ioo a b := by constructor <;> dsimp [a,b] <;> linarith
+  have hb := (ha.trans ht.1).trans ht.2
+  rw [← Measure.sum_smul_dirac (μ := law r u)]
+  apply integrable_sum_dirac (fun x => measure_ne_top _ _)
+  apply (major_summable (r:=r) A d hb.le).of_norm_bounded
+  intro x
+  rw [← measureReal_def, law_atom]
+  have hp : 0 ≤ prob x (u:ℝ) := by
+    unfold prob
+    exact mul_nonneg (mul_nonneg (coefficient_nonneg x) (Real.exp_pos _).le) (pow_nonneg hu.le _)
+  simpa only [Real.norm_eq_abs, abs_mul, abs_of_nonneg hp, abs_abs, mul_comm] using
+    weighted_bound d ha ht hf x
+
+theorem memLp_two_polygrowth {f : Counts r → ℝ} (u : ℝ≥0) (hu : 0 < (u:ℝ))
+    (d : ℕ) (A : ℝ) (hf : ∀ x, |f x| ≤ A*((total x:ℝ)+1)^d) :
+    MemLp f 2 (law r u) := by
+  apply (memLp_two_iff_integrable_sq (measurable_of_countable f).aestronglyMeasurable).mpr
+  apply integrable_polygrowth u hu (d*2) (A^2)
+  intro x
+  simpa only [abs_of_nonneg (sq_nonneg (f x)), mul_pow, ← pow_mul, sq_abs] using
+    pow_le_pow_left₀ (abs_nonneg _) (hf x) 2
+
+private theorem cauchy {μ : Measure (Counts r)} {f g : Counts r → ℝ}
+    (hf : MemLp f 2 μ) (hg : MemLp g 2 μ) :
+    |∫ x, f x*g x ∂μ| ≤ Real.sqrt (∫ x, f x^2 ∂μ) * Real.sqrt (∫ x, g x^2 ∂μ) := by
+  have e : ENNReal.ofReal (2:ℝ) = 2 := by norm_num
+  have h := integral_mul_norm_le_Lp_mul_Lq Real.HolderConjugate.two_two
+    (e ▸ hf) (e ▸ hg)
+  calc
+    _ ≤ ∫ x, ‖f x*g x‖ ∂μ := norm_integral_le_integral_norm _
+    _ ≤ _ := by
+      simpa only [norm_mul, Real.norm_eq_abs,
+        Real.rpow_two, sq_abs, Real.sqrt_eq_rpow] using h
+
+/-- Cauchy–Schwarz bounds both actual rate derivatives, in terms of the
+un-normalized second moment of the test observable f. -/
+theorem derivative_norm_bounds {f : Counts r → ℝ} (u : ℝ≥0) (hu : 0 < (u:ℝ))
+    (d : ℕ) (A : ℝ) (hf : ∀ x, |f x| ≤ A*((total x:ℝ)+1)^d) :
+    |testFirst f u| ≤ Real.sqrt (∫ x, f x^2 ∂(law r u)) * Real.sqrt ((r:ℝ)/u) ∧
+    |testSecond f u| ≤ Real.sqrt (∫ x, f x^2 ∂(law r u)) * Real.sqrt (2*((r:ℝ)/u)^2) := by
+  let a := (u:ℝ)/2
+  let b := (u:ℝ)+1
+  have ha : 0 < a := by dsimp [a]; linarith
+  have ht : (u:ℝ) ∈ Set.Ioo a b := by constructor <;> dsimp [a,b] <;> linarith
+  have hl := memLp_two_polygrowth u hu d A hf
+  have h₁ := memLp_two_polygrowth (r:=r) (f:=fun x => score₁ r (total x) u) u hu 1 ((r:ℝ)+1/a)
+    (fun x => by simpa using score_bound r (total x) ha ht)
+  have h₂ := memLp_two_polygrowth (r:=r) (f:=fun x => score₂ r (total x) u) u hu 2
+    (((r:ℝ)+1/a)^2+1/a^2) (fun x => score_two_bound r (total x) ha ht)
+  rw [(derivative_integrals u f).1, (derivative_integrals u f).2,
+    ← (score_sq_integrals r u hu).2, ← (score_sq_integrals r u hu).1]
+  exact ⟨cauchy hl h₁, cauchy hl h₂⟩
+
+#print axioms derivative_norm_bounds
+end OMA.JointPoisson
 
 /-! ## PoissonAbsoluteLipschitz -/
 
@@ -3366,6 +3486,3114 @@ end MultinomialLocalization
 
 #print axioms MultinomialLocalization.dense_loss_bounds
 #print axioms MultinomialLocalization.rounded_benchmark
+
+/-! ## EdgesFourierAddon -/
+
+namespace BanicEdges
+open Finset
+open scoped BigOperators
+noncomputable section
+private def countBin {N n : ℕ} (draw : Fin N → Fin n) (i : ℕ) : ℕ :=
+  (Finset.univ.filter fun j => (draw j).val = i).card
+
+private def linearStatistic {N n : ℕ} (draw : Fin N → Fin n) : ℕ :=
+  ∑ i ∈ Finset.range (n - 1),
+    ((countBin draw (i + 1) : ℤ) - (countBin draw i : ℤ)).natAbs
+
+/-- All labelled draws are equally likely, so their count vector
+has the uniform multinomial distribution. The statistic uses only
+consecutive bin pairs of the open chain. -/
+private noncomputable def linearVariance (N n : ℕ) : ℝ :=
+  let outcomes := (Finset.univ : Finset (Fin N → Fin n))
+  let mean := (∑ draw ∈ outcomes, (linearStatistic draw : ℝ)) / (n : ℝ) ^ N
+  (∑ draw ∈ outcomes, ((linearStatistic draw : ℝ) - mean) ^ 2) / (n : ℝ) ^ N
+
+
+private def avg {α : Type} [Fintype α] (f : α→ℝ) : ℝ := (∑ x, f x) / Fintype.card α
+private def cov {α : Type} [Fintype α] (f g : α→ℝ) : ℝ :=
+  avg (fun x => (f x-avg f)*(g x-avg g))
+
+private def binEdge (N n a b : ℕ) (x : Fin N→Fin n) : ℝ :=
+  (((countBin x b : ℤ)-(countBin x a : ℤ)).natAbs : ℝ)
+
+def pathCov (N n i j : ℕ) : ℝ :=
+  cov (binEdge N n i (i+1)) (binEdge N n j (j+1))
+
+private theorem avg_sum {ι α : Type} [Fintype α] (s : Finset ι) (f : ι→α→ℝ) :
+    avg (fun x => ∑ i∈s, f i x) = ∑ i∈s, avg (f i) := by
+  unfold avg
+  rw [sum_comm]
+  simp only [div_eq_mul_inv, sum_mul]
+
+private theorem cov_sum {ι α : Type} [Fintype α] (s : Finset ι) (f : ι→α→ℝ) :
+  cov (fun x => ∑ i∈s, f i x) (fun x => ∑ i∈s, f i x) =
+    ∑ i∈s, ∑ j∈s, cov (f i) (f j) := by
+  unfold cov
+  rw [avg_sum]
+  simp_rw [← sum_sub_distrib]
+  simp_rw [sum_mul, mul_sum]
+  rw [avg_sum]
+  exact sum_congr rfl fun i _ => avg_sum _ _
+
+theorem var_double (N n : ℕ) :
+    linearVariance N n = ∑ i∈range (n-1), ∑ j∈range (n-1), pathCov N n i j := by
+  unfold pathCov
+  rw [←cov_sum]
+  simp only [linearVariance, linearStatistic, binEdge, cov, avg, Fintype.card_fun,
+    Fintype.card_fin, Nat.cast_pow, Nat.cast_sum, sq]
+
+private theorem avg_map {α : Type} [Fintype α] (e : α ≃ α) (f : α → ℝ) :
+    avg (fun x => f (e x)) = avg f := by
+  unfold avg
+  rw [e.sum_comp]
+
+private theorem cov_map {α : Type} [Fintype α] (e : α ≃ α) (f g : α→ℝ) :
+    cov (fun x => f (e x)) (fun x => g (e x)) = cov f g := by
+  simp only [cov,avg_map e]
+  exact avg_map e (fun y => (f y-avg f)*(g y-avg g))
+
+private theorem perm_count {N n : ℕ} (σ : Equiv.Perm (Fin n)) (a : Fin n)
+    (x : Fin N→Fin n) : countBin (fun j => σ (x j)) (σ a).val = countBin x a.val := by
+  unfold countBin
+  simp [Fin.ext_iff.symm]
+
+private theorem cov_perm {N n : ℕ} (σ : Equiv.Perm (Fin n)) (a b c d : Fin n) :
+    cov (binEdge N n (σ a).val (σ b).val) (binEdge N n (σ c).val (σ d).val) =
+      cov (binEdge N n a.val b.val) (binEdge N n c.val d.val) := by
+  let e := (Equiv.refl (Fin N)).arrowCongr σ
+  have transEdge (u v : Fin n) :
+      (fun x => binEdge N n (σ u).val (σ v).val (e x)) = binEdge N n u.val v.val := by
+    funext x
+    have hx : e x = fun j => σ (x j) := rfl
+    simp only [hx, binEdge, perm_count]
+  have h := cov_map e (binEdge N n (σ a).val (σ b).val) (binEdge N n (σ c).val (σ d).val)
+  rw [transEdge,transEdge] at h
+  exact h.symm
+
+private theorem cov_commut (N n i j : ℕ) : pathCov N n i j = pathCov N n j i := by
+  unfold pathCov cov
+  simp_rw [mul_comm]
+
+private theorem realize {k n : ℕ} (hk : k ≤ n) (v : Fin k→Fin n) (hv : Function.Injective v) :
+    ∃ σ : Equiv.Perm (Fin n), ∀ a : Fin k, σ (a.castLE hk) = v a :=
+  Equiv.Perm.exists_extending_pair (fun a : Fin k => a.castLE hk) v
+    (by intro a b h; exact Fin.ext (congrArg (fun z : Fin n => z.val) h)) hv
+
+private theorem eq_diag {N n i : ℕ} (hi : i<n-1) :
+    pathCov N n i i = pathCov N n 0 0 := by
+  have hn : 2 ≤ n := by omega
+  let v0 : Fin n := ⟨i,by omega⟩
+  let v1 : Fin n := ⟨i+1,by omega⟩
+  let a0 : Fin 2 := 0
+  let a1 : Fin 2 := 1
+  let v : Fin 2→Fin n := ![v0,v1]
+  have hinj : Function.Injective v := by
+    intro a b h
+    have h' := congrArg Fin.val h
+    fin_cases a <;> fin_cases b <;> first | rfl | (simp [v,v0,v1] at h')
+  obtain ⟨σ,hσ⟩ := realize hn v hinj
+  have h0 : σ (a0.castLE hn) = v0 := hσ a0
+  have h1 : σ (a1.castLE hn) = v1 := hσ a1
+  have eq := cov_perm (N:=N) σ (a0.castLE hn) (a1.castLE hn) (a0.castLE hn) (a1.castLE hn)
+  rw [h0, h1] at eq
+  exact eq
+
+private theorem eq_adj {N n i : ℕ} (hi : i+1<n-1) :
+    pathCov N n i (i+1) = pathCov N n 0 1 := by
+  have hn : 3 ≤ n := by omega
+  let v0 : Fin n := ⟨i,by omega⟩
+  let v1 : Fin n := ⟨i+1,by omega⟩
+  let v2 : Fin n := ⟨i+2,by omega⟩
+  let a0 : Fin 3 := 0
+  let a1 : Fin 3 := 1
+  let a2 : Fin 3 := 2
+  let v : Fin 3→Fin n := ![v0,v1,v2]
+  have hinj : Function.Injective v := by
+    intro a b h
+    have h' := congrArg Fin.val h
+    fin_cases a <;> fin_cases b <;> first | rfl | (simp [v,v0,v1,v2] at h')
+  obtain ⟨σ,hσ⟩ := realize hn v hinj
+  have h0 : σ (a0.castLE hn) = v0 := hσ a0
+  have h1 : σ (a1.castLE hn) = v1 := hσ a1
+  have h2 : σ (a2.castLE hn) = v2 := hσ a2
+  have eq := cov_perm (N:=N) σ (a0.castLE hn) (a1.castLE hn) (a1.castLE hn) (a2.castLE hn)
+  rw [h0, h1, h2] at eq
+  exact eq
+
+private theorem eq_away {N n i j : ℕ} (hi : i+1<j) (hj : j<n-1) :
+    pathCov N n i j = pathCov N n 0 2 := by
+  have hn : 4 ≤ n := by omega
+  let v0 : Fin n := ⟨i,by omega⟩
+  let v1 : Fin n := ⟨i+1,by omega⟩
+  let v2 : Fin n := ⟨j,by omega⟩
+  let v3 : Fin n := ⟨j+1,by omega⟩
+  let a0 : Fin 4 := 0
+  let a1 : Fin 4 := 1
+  let a2 : Fin 4 := 2
+  let a3 : Fin 4 := 3
+  let v : Fin 4→Fin n := ![v0,v1,v2,v3]
+  have hinj : Function.Injective v := by
+    intro a b h
+    have h' := congrArg Fin.val h
+    fin_cases a <;> fin_cases b <;> first | rfl | (simp [v,v0,v1,v2,v3] at h' <;> omega)
+  obtain ⟨σ,hσ⟩ := realize hn v hinj
+  have h0 : σ (a0.castLE hn) = v0 := hσ a0
+  have h1 : σ (a1.castLE hn) = v1 := hσ a1
+  have h2 : σ (a2.castLE hn) = v2 := hσ a2
+  have h3 : σ (a3.castLE hn) = v3 := hσ a3
+  have eq := cov_perm (N:=N) σ (a0.castLE hn) (a1.castLE hn) (a2.castLE hn) (a3.castLE hn)
+  rw [h0, h1, h2, h3] at eq
+  exact eq
+private theorem cov_ordered {N n i j : ℕ} (hi : i<n-1) (hj : j<n-1) (hle : i ≤ j) :
+    pathCov N n i j = if i=j then pathCov N n 0 0 else
+      if Nat.dist i j=1 then pathCov N n 0 1 else pathCov N n 0 2 := by
+  by_cases h : i=j
+  · subst j; simp [eq_diag hi]
+  · rw [if_neg h]
+    by_cases ha : j=i+1
+    · subst j
+      simp [Nat.dist, eq_adj hj]
+    · have haway : i+1<j := by omega
+      have hdist : Nat.dist i j ≠ 1 := by unfold Nat.dist; omega
+      simp [hdist, eq_away haway hj]
+
+private theorem covariance_classes {N n i j : ℕ} (hi : i<n-1) (hj : j<n-1) :
+    pathCov N n i j = if i=j then pathCov N n 0 0 else
+      if Nat.dist i j=1 then pathCov N n 0 1 else pathCov N n 0 2 := by
+  rcases le_total i j with h|h
+  · exact cov_ordered hi hj h
+  · rw [cov_commut N n i j]
+    simpa only [(eq_comm : j=i ↔ i=j), Nat.dist_comm j i] using (cov_ordered (N:=N) hj hi h)
+private lemma path_forward (M : ℕ) (a : ℝ) :
+    (∑ i ∈ range M, ∑ j ∈ range M, if j = i+1 then a else 0) =
+    ((M-1 : ℕ) : ℝ) * a := by
+  cases M with
+  | zero => simp
+  | succ k =>
+    simp only [sum_ite_eq', mem_range, Nat.succ_sub_one]
+    rw [sum_range_succ]
+    simp only [lt_self_iff_false, if_false, add_zero]
+    calc
+      _ = ∑ _i ∈ range k, a := sum_congr rfl (fun i hi => by
+        have h := mem_range.mp hi
+        simp [show i+1 < k+1 by omega])
+      _ = _ := by simp
+
+/-- Multiplicities for ordered pairs of edges of an open chain with M edges. -/
+theorem edge_pair_multiplicity (M : ℕ) (f : ℕ → ℕ → ℝ) (P Q R : ℝ)
+    (hf : ∀ i < M, ∀ j < M, f i j =
+      if i = j then P else if Nat.dist i j = 1 then Q else R) :
+    (∑ i ∈ range M, ∑ j ∈ range M, f i j) =
+    (M:ℝ)*P + 2*((M-1:ℕ):ℝ)*Q + ((M-1:ℕ):ℝ)*((M-2:ℕ):ℝ)*R := by
+  let a := Q - R
+  let b := P - R
+  have hsplit (i j : ℕ) (hi : i < M) (hj : j < M) : f i j =
+      R + (if j = i then b else 0) + (if j = i+1 then a else 0) +
+        (if i = j+1 then a else 0) := by
+    rw [hf i hi j hj]
+    dsimp [a,b]
+    by_cases h : i=j
+    · subst j
+      simp
+    by_cases hu : j=i+1
+    · have hd : Nat.dist i j = 1 := by unfold Nat.dist; omega
+      have hd' : i ≠ j+1 := by omega
+      rw [if_neg h, if_pos hd, if_neg (Ne.symm h), if_pos hu, if_neg hd']; ring
+    by_cases hv : i=j+1
+    · have hd : Nat.dist i j = 1 := by unfold Nat.dist; omega
+      rw [if_neg h, if_pos hd, if_neg (Ne.symm h), if_neg hu, if_pos hv]; ring
+    · have hd : Nat.dist i j ≠ 1 := by unfold Nat.dist; omega
+      rw [if_neg h, if_neg hd, if_neg (Ne.symm h), if_neg hu, if_neg hv]; ring
+  have hdiag : (∑ i ∈ range M, ∑ j ∈ range M, if j=i then b else 0) = M*b := by
+    simp only [sum_ite_eq', mem_range]
+    calc
+      _ = ∑ _i ∈ range M, b := sum_congr rfl (fun i hi => if_pos (mem_range.mp hi))
+      _ = _ := by simp
+  have hback : (∑ i ∈ range M, ∑ j ∈ range M, if i=j+1 then a else 0) =
+      ((M-1:ℕ):ℝ)*a := by
+    rw [sum_comm]
+    exact path_forward M a
+  calc
+    _ = ∑ i ∈ range M, ∑ j ∈ range M,
+        (R + (if j=i then b else 0) + (if j=i+1 then a else 0) +
+        (if i=j+1 then a else 0)) := sum_congr rfl (fun i hi =>
+            sum_congr rfl (fun j hj => hsplit i j (mem_range.mp hi) (mem_range.mp hj)))
+    _ = _ := by
+      simp only [sum_add_distrib, hdiag, hback, path_forward]
+      simp only [sum_const, card_range, nsmul_eq_mul]
+      dsimp [a,b]
+      cases M with
+      | zero => simp
+      | succ m => cases m with
+        | zero => simp
+        | succ k => simp [Nat.cast_add, Nat.cast_one]; ring
+
+
+/-- Exact ordered-edge variance decomposition, valid also when fewer than four bins
+exist. Terms of absent edge classes then have coefficient zero. -/
+theorem linearVariance_edge_decomposition (N n : ℕ) :
+    linearVariance N n =
+      ((n-1:ℕ):ℝ)*pathCov N n 0 0 +
+      2*((n-2:ℕ):ℝ)*pathCov N n 0 1 +
+      ((n-2:ℕ):ℝ)*((n-3:ℕ):ℝ)*pathCov N n 0 2 := by
+  rw [var_double]
+  have h := edge_pair_multiplicity (n-1) (pathCov N n)
+    (pathCov N n 0 0) (pathCov N n 0 1) (pathCov N n 0 2)
+    (fun _ hi _ hj => covariance_classes hi hj)
+  have h₁ : n-1-1 = n-2 := by omega
+  have h₂ : n-1-2 = n-3 := by omega
+  simpa only [h₁,h₂] using h
+
+#print axioms linearVariance_edge_decomposition
+
+private abbrev recoverMax {P : ℕ → ℕ → Prop} {Q : ℝ → ℝ → ℕ → Prop}
+    (_ : (type_of% @OMA.S_arxiv_2611_14735.main) =
+       (∃ a b : ℝ, 0 < a ∧ a ≤ b ∧ ∃ k : ℕ, 0 < k ∧ ∀ N : ℕ, k ≤ N →
+           (∃ n : ℕ, P N n) ∧ Q a b N)) := P
+
+private abbrev maxP : ℕ → ℕ → Prop := recoverMax rfl
+private abbrev recoverV {V : ℕ → ℕ → ℝ}
+    (_ : maxP = (fun (N n : ℕ) => 2 ≤ n ∧ ∀ m : ℕ, 2 ≤ m → V N m ≤ V N n)) := V
+
+noncomputable abbrev officialVariance : ℕ → ℕ → ℝ := recoverV rfl
+
+theorem official_variance_decomposition (N n : ℕ) :
+    officialVariance N n =
+      ((n-1:ℕ):ℝ)*pathCov N n 0 0 +
+      2*((n-2:ℕ):ℝ)*pathCov N n 0 1 +
+      ((n-2:ℕ):ℝ)*((n-3:ℕ):ℝ)*pathCov N n 0 2 :=
+  linearVariance_edge_decomposition N n
+
+#print axioms official_variance_decomposition
+end
+end BanicEdges
+
+namespace BanicEdges
+open scoped BigOperators
+open Finset OMA.MultinomialSharedSteps
+noncomputable section
+
+private theorem labelSum {N n : ℕ} (x : Fin N → Fin n) (J : Fin n→ℤ×ℤ) :
+    ∑ i, J (x i) = ∑ q : Fin n, countBin x q.val • J q := by
+  have h := (Finset.univ : Finset (Fin N)).sum_fiberwise' x J
+  simp only [Finset.sum_const] at h
+  simpa [countBin,Fin.ext_iff] using h.symm
+
+private theorem adjWord {N m : ℕ} (x : Fin N→Fin (m+3)) :
+    ∑ i, adjacentLabel m (x i) =
+     ((countBin x 0 : ℤ)-countBin x 1, (countBin x 0 : ℤ)-countBin x 2) := by
+  rw [labelSum]
+  apply Prod.ext <;> simp [adjacentLabel,Fin.sum_univ_succ,Prod.fst_sum,Prod.snd_sum,sub_eq_add_neg]
+
+private theorem disWord {N m : ℕ} (x : Fin N→Fin (m+4)) :
+    ∑ i, disjointLabel m (x i) =
+     ((countBin x 0 : ℤ)-countBin x 2, (countBin x 1 : ℤ)-countBin x 3) := by
+  rw [labelSum]
+  apply Prod.ext <;> simp [disjointLabel,Fin.sum_univ_succ,Prod.fst_sum,Prod.snd_sum,sub_eq_add_neg]
+
+abbrev plane := ℤ × ℤ
+def coordA (z : plane) : ℝ := absZ z.1
+def coordB (z : plane) : ℝ := absZ z.2
+
+private def adjDraw {N m : ℕ} (x : Fin N → Fin (m+3)) : plane :=
+  ((countBin x 0 : ℤ)-countBin x 1,(countBin x 0 : ℤ)-countBin x 2)
+
+private def disDraw {N m : ℕ} (x : Fin N → Fin (m+4)) : plane :=
+  ((countBin x 0 : ℤ)-countBin x 2,(countBin x 1 : ℤ)-countBin x 3)
+
+def sharedMoment (N n : ℕ) (t : ℝ) (f : plane→ℝ) : ℝ :=
+  walk (disjoint (n:ℝ)⁻¹) (slope (n:ℝ)⁻¹) jump f t N 0
+
+private theorem adjMoment (N m : ℕ) (f : plane → ℝ) :
+    sharedMoment N (m+3) 1 f = avg (fun x : Fin N→Fin (m+3) => f (adjDraw x)) := by
+  have h := adjacent_uniform_words m N f 0
+  simp only [zero_add,adjWord] at h
+  simpa [sharedMoment,avg,adjDraw,Fintype.card_fun] using h
+
+private theorem disMoment (N m : ℕ) (f : plane → ℝ) :
+    sharedMoment N (m+4) 0 f = avg (fun x : Fin N→Fin (m+4) => f (disDraw x)) := by
+  have h := disjoint_uniform_words m N f 0
+  simp only [zero_add,disWord] at h
+  simpa [sharedMoment,avg,disDraw,Fintype.card_fun] using h
+
+private theorem symmEdge (N n a b : ℕ) : binEdge N n a b = binEdge N n b a := by
+  funext x
+  unfold binEdge
+  rw [← neg_sub (countBin x a : ℤ) (countBin x b : ℤ), Int.natAbs_neg]
+
+private theorem cov_adj_orientation (N m : ℕ) :
+    pathCov N (m+3) 0 1 = cov (fun x : Fin N→Fin (m+3) => coordA (adjDraw x)) (fun x => coordB (adjDraw x)) := by
+  let a : Fin (m+3) := ⟨0,by omega⟩
+  let b : Fin (m+3) := ⟨1,by omega⟩
+  let c : Fin (m+3) := ⟨2,by omega⟩
+  let σ := Equiv.swap a b
+  have h := cov_perm (N:=N) σ a b b c
+  have cfix : σ c=c := Equiv.swap_apply_of_ne_of_ne (by simp [a,c]) (by simp [b,c])
+  simp only [σ,Equiv.swap_apply_left,Equiv.swap_apply_right] at h
+  change cov (binEdge N (m+3) b.val a.val) (binEdge N (m+3) a.val (σ c).val) = _ at h
+  rw [cfix] at h
+  change cov (binEdge N (m+3) a.val b.val) (binEdge N (m+3) b.val c.val) = _
+  rw [← h, symmEdge N (m+3) a.val c.val]
+  unfold binEdge coordA coordB adjDraw absZ
+  simp [a,b,c]
+
+private theorem cov_dis_orientation (N m : ℕ) :
+    pathCov N (m+4) 0 2 = cov (fun x : Fin N→Fin (m+4) => coordA (disDraw x)) (fun x => coordB (disDraw x)) := by
+  let a : Fin (m+4) := ⟨0,by omega⟩
+  let b : Fin (m+4) := ⟨1,by omega⟩
+  let c : Fin (m+4) := ⟨2,by omega⟩
+  let d : Fin (m+4) := ⟨3,by omega⟩
+  let σ := Equiv.swap b c
+  have h := cov_perm (N:=N) σ a b c d
+  have afix : σ a=a := Equiv.swap_apply_of_ne_of_ne (by simp [a,b]) (by simp [a,c])
+  have dfix : σ d=d := Equiv.swap_apply_of_ne_of_ne (by simp [d,b]) (by simp [d,c])
+  rw [afix,dfix] at h
+  simp only [σ,Equiv.swap_apply_left,Equiv.swap_apply_right] at h
+  change cov (binEdge N (m+4) a.val b.val) (binEdge N (m+4) c.val d.val) = _
+  rw [← h, symmEdge N (m+4) a.val c.val, symmEdge N (m+4) b.val d.val]
+  unfold binEdge coordA coordB disDraw absZ
+  simp [a,b,c,d]
+
+private theorem cov_moment {α : Type} [Fintype α] [Nonempty α] (f g : α→ℝ) :
+    cov f g = avg (fun x => f x*g x) - avg f*avg g := by
+  have hcard : (Fintype.card α : ℝ) ≠ 0 := by exact_mod_cast Fintype.card_ne_zero
+  have expand (x : α) : (f x-avg f)*(g x-avg g) =
+        f x*g x - avg f * g x - avg g * f x + avg f * avg g := by ring
+  unfold cov
+  simp_rw [expand]
+  simp only [avg,sum_add_distrib,sum_sub_distrib,← mul_sum,sum_const,card_univ,nsmul_eq_mul]
+  field_simp
+  ring
+
+def sharedCov (N n : ℕ) (t : ℝ) : ℝ :=
+  sharedMoment N n t edgeProduct - sharedMoment N n t coordA * sharedMoment N n t coordB
+
+theorem covariance_adjacent_walk (N m : ℕ) : pathCov N (m+3) 0 1 = sharedCov N (m+3) 1 := by
+  rw [cov_adj_orientation,cov_moment]
+  simp only [sharedCov,adjMoment,edgeProduct,coordA,coordB]
+
+theorem covariance_disjoint_walk (N m : ℕ) : pathCov N (m+4) 0 2 = sharedCov N (m+4) 0 := by
+  rw [cov_dis_orientation,cov_moment]
+  simp only [sharedCov,disMoment,edgeProduct,coordA,coordB]
+
+#print axioms covariance_adjacent_walk
+#print axioms covariance_disjoint_walk
+end
+end BanicEdges
+
+namespace BanicEdges
+open Finset OMA.MultinomialSharedSteps
+open scoped BigOperators
+noncomputable section
+
+private def oneMean (N n:ℕ) : ℝ := avg (binEdge N n 0 1)
+
+private theorem avg_edge_eq (N n : ℕ) (hn : 2 ≤ n) (a b : Fin n) (hab : a ≠ b) :
+    avg (binEdge N n a.val b.val) = oneMean N n := by
+  let v : Fin 2 → Fin n := ![a,b]
+  have inj : Function.Injective v := by
+    intro j k h; fin_cases j <;> fin_cases k <;> first | rfl | (simp [v,hab,Ne.symm hab] at h)
+  obtain ⟨σ,hσ⟩ := realize hn v inj
+  let e := (Equiv.refl (Fin N)).arrowCongr σ
+  have ha : σ ((0:Fin 2).castLE hn) = a := hσ 0
+  have hb : σ ((1:Fin 2).castLE hn) = b := hσ 1
+  rw [← ha, ← hb, ← avg_map e]
+  change avg (fun x : Fin N→Fin n => binEdge N n (σ ((0:Fin 2).castLE hn)).val
+      (σ ((1:Fin 2).castLE hn)).val (fun i => σ (x i))) = _
+  simp only [binEdge,perm_count]
+  rfl
+
+private theorem coordA_adj (N m : ℕ) :
+    sharedMoment N (m+3) 1 coordA = oneMean N (m+3) := by
+  rw [adjMoment]
+  have h := avg_edge_eq N (m+3) (by omega) ⟨1,by omega⟩ ⟨0,by omega⟩ (by intro h; have hv := congrArg Fin.val h; simp at hv)
+  rw [← h]
+  congr 1
+  funext x
+  simp [coordA,adjDraw,binEdge,absZ]
+
+private theorem coordB_adj (N m : ℕ) :
+    sharedMoment N (m+3) 1 coordB = oneMean N (m+3) := by
+  rw [adjMoment]
+  have h := avg_edge_eq N (m+3) (by omega) ⟨2,by omega⟩ ⟨0,by omega⟩ (by intro h; have hv := congrArg Fin.val h; simp at hv)
+  rw [← h]
+  congr 1
+  funext x
+  simp [coordB,adjDraw,binEdge,absZ]
+
+private theorem coordA_dis (N m : ℕ) :
+    sharedMoment N (m+4) 0 coordA = oneMean N (m+4) := by
+  rw [disMoment]
+  have h := avg_edge_eq N (m+4) (by omega) ⟨2,by omega⟩ ⟨0,by omega⟩ (by intro h; have hv := congrArg Fin.val h; simp at hv)
+  rw [← h]
+  congr 1
+  funext x
+  simp [coordA,disDraw,binEdge,absZ]
+
+private theorem coordB_dis (N m : ℕ) :
+    sharedMoment N (m+4) 0 coordB = oneMean N (m+4) := by
+  rw [disMoment]
+  have h := avg_edge_eq N (m+4) (by omega) ⟨3,by omega⟩ ⟨1,by omega⟩ (by intro h; have hv := congrArg Fin.val h; simp at hv)
+  rw [← h]
+  congr 1
+  funext x
+  simp [coordB,disDraw,binEdge,absZ]
+
+/-- Exact difference of adjacent and disjoint covariance for N actual labelled draws
+in m+4 bins. The marginal products cancel because a single edge has the same
+distribution under both endpoint walk kernels. -/
+theorem covariance_difference (N m : ℕ) :
+    pathCov N (m+4) 0 1 - pathCov N (m+4) 0 2 =
+       sharedMoment N (m+4) 1 edgeProduct - sharedMoment N (m+4) 0 edgeProduct := by
+  rw [covariance_disjoint_walk, show pathCov N (m+4) 0 1 = sharedCov N (m+4) 1 from
+       covariance_adjacent_walk N (m+1)]
+  unfold sharedCov
+  rw [coordA_dis,coordB_dis]
+  have hA : sharedMoment N (m+4) 1 coordA = oneMean N (m+4) := coordA_adj N (m+1)
+  have hB : sharedMoment N (m+4) 1 coordB = oneMean N (m+4) := coordB_adj N (m+1)
+  rw [hA,hB]
+  ring
+
+theorem covariance_interpolation (k m : ℕ) :
+    let p := (((m+4:ℕ):ℝ))⁻¹
+    pathCov (k+2) (m+4) 0 1 - pathCov (k+2) (m+4) 0 2 =
+      ((k+2:ℕ):ℝ) * sharedMoment (k+1) (m+4) 0
+        (fun y => if y.1=0 ∧ y.2=0 then p else 0) +
+      ∫ t : ℝ in 0..1, (1-t) * (((k+2 : ℕ) : ℝ)*((k+1 : ℕ) : ℝ) *
+        sharedMoment k (m+4) t (fun y => if y.1= -1 ∧ y.2= -1 then 4*p^2 else 0)) := by
+  dsimp only
+  rw [covariance_difference]
+  unfold sharedMoment
+  have h := finite_interpolation_identity (((m+4:ℕ):ℝ)⁻¹) k
+  change _ - _ = _ + _
+  rw [show ((0:ℤ),(0:ℤ)) = (0 : ℤ×ℤ) from rfl] at h
+  linarith only [h]
+
+#print axioms covariance_interpolation
+end
+end BanicEdges
+
+namespace BanicEdges
+open Finset OMA.MultinomialSharedSteps
+open scoped BigOperators
+noncomputable section
+
+private theorem absZ_sq (j : ℤ) : (absZ j)^2 = (j:ℝ)^2 := by simp [absZ,sq_abs]
+
+private theorem square_walk (p t : ℝ) (N:ℕ) (z : plane) :
+    walk (disjoint p) (slope p) jump (fun w => coordA w ^2) t N z =
+      coordA z ^2 + 2*p*N := by
+  induction N generalizing z with
+  | zero => simp [walk]
+  | succ k ih =>
+    rcases z with ⟨u,v⟩
+    simp only [walk,step,ih]
+    simp [jump,disjoint,OMA.MultinomialSharedSteps.slope,Fin.sum_univ_succ,coordA,absZ_sq]
+    ring
+
+theorem same_edge_second_moment (N m : ℕ) :
+    avg (fun x : Fin N→Fin (m+3) => (binEdge N (m+3) 0 1 x)^2) =
+      2*N/(m+3) := by
+  have h := adjMoment N m (fun w => coordA w ^2)
+  rw [sharedMoment, square_walk] at h
+  rw [← symmEdge N (m+3) 1 0]
+  have e : (fun x : Fin N→Fin (m+3) => (binEdge N (m+3) 1 0 x)^2) =
+      (fun x => coordA (adjDraw x) ^ 2) := by funext x; simp [binEdge,adjDraw,coordA,absZ]
+  rw [e, ← h]
+  simp [coordA,absZ,div_eq_mul_inv]
+  ring
+
+theorem covariance_same_exact (N m : ℕ) :
+    pathCov N (m+3) 0 0 = 2*N/(m+3) - (oneMean N (m+3))^2 := by
+  unfold pathCov
+  rw [cov_moment]
+  simp only [←sq]
+  rw [same_edge_second_moment]
+  rfl
+
+#print axioms covariance_same_exact
+end
+end BanicEdges
+
+namespace BanicEdges
+open OMA.MultinomialSharedSteps
+noncomputable section
+
+/-- Symmetric nearest-neighbor walk with holding probability 1-2p. -/
+def lw (p : ℝ) (g : ℤ → ℝ) : ℕ → ℤ → ℝ
+  | 0 => g
+  | k+1 => fun z => (1-2*p)*lw p g k z + p*lw p g k (z+1) + p*lw p g k (z-1)
+
+private theorem first_projection (p t : ℝ) (g : ℤ→ℝ) (N:ℕ) (z : plane) :
+    walk (disjoint p) (OMA.MultinomialSharedSteps.slope p) jump (fun w => g w.1) t N z =
+      lw p g N z.1 := by
+  induction N generalizing z with
+  | zero => rfl
+  | succ N ih =>
+    rcases z with ⟨u,v⟩
+    simp only [walk,step,ih]
+    simp [jump,disjoint,OMA.MultinomialSharedSteps.slope,Fin.sum_univ_succ,lw,sub_eq_add_neg]
+    ring
+
+private theorem coord_product (p : ℝ) (g : ℤ→ℝ) (k : ℕ) (z : ℤ) :
+    lw p (fun i => (i:ℝ)*g i) (k+1) z =
+      (z:ℝ)*lw p g (k+1) z + ((k+1:ℕ):ℝ)*p*(lw p g k (z+1)-lw p g k (z-1)) := by
+  induction k generalizing z with
+  | zero => simp [lw]; push_cast; ring
+  | succ k ih =>
+    conv_lhs => rw [lw]
+    simp only [ih]
+    simp [lw, sub_eq_add_neg, add_assoc]
+    ring
+
+private theorem diff_shift (p : ℝ) (g : ℤ→ℝ) (N : ℕ) (z : ℤ) :
+    lw p g N (z+1) - lw p g N (z-1) = lw p (fun j => g (j+1)-g (j-1)) N z := by
+  induction N generalizing z with
+  | zero => rfl
+  | succ N ih =>
+    simp only [lw, ← ih]
+    ring
+
+private def signR (i : ℤ) : ℝ := if 0 < i then 1 else if i < 0 then -1 else 0
+
+private theorem absZ_sign (i : ℤ) : (i:ℝ)*signR i = absZ i := by
+  by_cases h : 0 < i
+  · simp [signR,h,absZ,abs_of_pos h]
+  · by_cases h' : i < 0
+    · simp [signR,h,h',absZ,abs_of_neg h']
+    · have : i=0 := by omega
+      simp [this,absZ]
+
+private def originWeights (j : ℤ) : ℝ := if j=0 then 2 else if j=1 ∨ j= -1 then 1 else 0
+
+private theorem sign_diff (i : ℤ) : signR (i+1) - signR (i-1) = originWeights i := by
+  simp only [signR,originWeights]
+  split_ifs <;> norm_num <;> omega
+
+private theorem exact_abs_mean (p : ℝ) (k:ℕ) :
+    lw p absZ (k+1) 0 = ((k+1:ℕ):ℝ)*p*lw p originWeights k 0 := by
+  have h := coord_product p signR k 0
+  simp only [Int.cast_zero,zero_mul,zero_add, absZ_sign] at h
+  have hdiff := diff_shift p signR k 0
+  simp only [sign_diff, zero_add] at hdiff
+  rw [hdiff] at h
+  exact h
+
+/-- First absolute moment of one original bin-count edge is controlled by the
+three local masses -1, 0, 1 at the preceding time. -/
+theorem original_mean_local (k m : ℕ) :
+    oneMean (k+1) (m+3) = ((k+1:ℕ):ℝ) * ((m+3:ℕ):ℝ)⁻¹ *
+      lw (((m+3:ℕ):ℝ)⁻¹) originWeights k 0 := by
+  rw [← coordA_adj]
+  unfold sharedMoment coordA
+  rw [first_projection]
+  exact exact_abs_mean _ k
+
+#print axioms original_mean_local
+end
+end BanicEdges
+
+namespace BanicEdges
+noncomputable section
+
+private def pt (h j : ℤ) : ℝ := if j=h then 1 else 0
+def localMass (p : ℝ) (k : ℕ) (h : ℤ) : ℝ := lw p (pt h) k 0
+
+private theorem combine_lw (p a b c : ℝ) (f g h : ℤ → ℝ) (N:ℕ) (z:ℤ) :
+    lw p (fun j => a*f j+b*g j+c*h j) N z =
+      a*lw p f N z + b*lw p g N z + c*lw p h N z := by
+  induction N generalizing z with
+  | zero => rfl
+  | succ k ih => simp only [lw,ih]; ring
+
+private theorem reflect_lw (p : ℝ) (f : ℤ → ℝ) (N:ℕ) (z:ℤ) :
+    lw p (fun j => f (-j)) N z = lw p f N (-z) := by
+  induction N generalizing z with
+  | zero => rfl
+  | succ k ih =>
+    simp only [lw,ih]
+    rw [show -(z+1)= -z-1 by omega,show -(z-1)= -z+1 by omega]
+    ring
+
+private theorem localMass_reflection (p : ℝ) (N:ℕ) (j:ℤ) :
+    localMass p N (-j) = localMass p N j := by
+  have r := reflect_lw p (pt j) N 0
+  have e : (fun k => pt j (-k)) = pt (-j) := by
+    funext k; simp [pt, neg_eq_iff_eq_neg]
+  simpa [e,localMass] using r
+
+private theorem split_origin (p : ℝ) (k : ℕ) :
+    lw p originWeights k 0 = 2*(localMass p k 0+localMass p k 1) := by
+  have e : originWeights = fun x => 2*pt 0 x + 1*pt 1 x + 1*pt (-1) x := by
+    funext x; simp only [originWeights,pt]; split_ifs <;> norm_num <;> omega
+  rw [e,combine_lw]
+  change 2 * localMass p k 0 + 1 * localMass p k 1 + 1 * localMass p k (-1) = _
+  rw [localMass_reflection p k 1]
+  ring
+
+/-- Exact discrete Tanaka identity: the edge mean depends only on the two central
+masses in the finite N-1-step marginal difference law. -/
+theorem mean_two_local_masses (k m : ℕ) :
+    let p := ((m+3:ℕ):ℝ)⁻¹
+    oneMean (k+1) (m+3) = 2*((k+1:ℕ):ℝ)*p*(localMass p k 0 + localMass p k 1) := by
+  dsimp only
+  rw [original_mean_local,split_origin]
+  ring
+
+#print axioms mean_two_local_masses
+end
+end BanicEdges
+
+namespace BanicEdges
+open MeasureTheory Real
+noncomputable section
+
+def fourierAvg (f : ℝ → ℝ) : ℝ := (∫ x in -Real.pi..Real.pi, f x) / (2*Real.pi)
+def marginalSymbol (p x : ℝ) : ℝ := 1-2*p*(1-Real.cos x)
+def marginalCoeff (p : ℝ) (N:ℕ) (q:ℤ) : ℝ :=
+  fourierAvg (fun θ => Real.cos ((q:ℝ)*θ) * marginalSymbol p θ ^ N)
+
+private theorem int_cos_zero (q : ℤ) (hq : q ≠ 0) :
+    (∫ x in -Real.pi..Real.pi, Real.cos ((q:ℝ)*x)) = 0 := by
+  cases q with
+  | ofNat n =>
+    cases n with
+    | zero => contradiction
+    | succ n => simpa using OMA.MultinomialDiscreteFourier.integral_cos_nat_succ n
+  | negSucc n =>
+    have eq (x : ℝ) : Real.cos (((Int.negSucc n : ℤ) : ℝ)*x) =
+        Real.cos (((n+1:ℕ):ℝ)*x) := by
+      rw [← Real.cos_neg (((n+1:ℕ):ℝ)*x)]
+      congr 1
+      simp [Int.negSucc_eq]
+      ring
+    simp_rw [eq]
+    exact OMA.MultinomialDiscreteFourier.integral_cos_nat_succ n
+
+private lemma coeff_zero (p : ℝ) (q : ℤ) : marginalCoeff p 0 q = if q=0 then 1 else 0 := by
+  by_cases h : q=0
+  · subst q
+    simp [marginalCoeff,fourierAvg]
+    field_simp
+    ring
+  · simp [marginalCoeff,fourierAvg,h,int_cos_zero q h]
+
+private lemma fft_linear3 (a b c : ℝ) (f g h : ℝ→ℝ) (hf : Continuous f)
+    (hg : Continuous g) (hh : Continuous h) :
+    fourierAvg (fun t => a*f t+b*g t+c*h t) =
+      a*fourierAvg f + b*fourierAvg g + c*fourierAvg h := by
+  let I (u : ℝ→ℝ) := IntervalIntegrable u volume (-Real.pi) Real.pi
+  have ia : I (fun x => a*f x) := (hf.const_mul a).intervalIntegrable _ _
+  have ib : I (fun x => b*g x) := (hg.const_mul b).intervalIntegrable _ _
+  have ic : I (fun x => c*h x) := (hh.const_mul c).intervalIntegrable _ _
+  unfold fourierAvg
+  rw [intervalIntegral.integral_add (ia.add ib) ic,
+      intervalIntegral.integral_add ia ib]
+  simp only [intervalIntegral.integral_const_mul]
+  ring
+
+private theorem coeff_succ (p:ℝ) (N:ℕ) (q : ℤ) :
+    marginalCoeff p (N+1) q =
+      (1-2*p)*marginalCoeff p N q + p*marginalCoeff p N (q+1) +
+      p*marginalCoeff p N (q-1) := by
+  let F := fun (j : ℤ) (x : ℝ) => Real.cos ((j:ℝ)*x) * marginalSymbol p x ^ N
+  have hc (j:ℤ) : Continuous (F j) := by dsimp [F,marginalSymbol]; fun_prop
+  have addcos (x : ℝ) : Real.cos (((q+1:ℤ):ℝ)*x) + Real.cos (((q-1:ℤ):ℝ)*x) =
+      2*Real.cos ((q:ℝ)*x)*Real.cos x := by
+    push_cast
+    rw [add_mul,sub_mul,one_mul,Real.cos_add,Real.cos_sub]
+    ring
+  change fourierAvg _ = (1-2*p)*fourierAvg (F q) + p*fourierAvg (F (q+1)) + p*fourierAvg (F (q-1))
+  rw [←fft_linear3 _ _ _ _ _ _ (hc _) (hc _) (hc _)]
+  congr 1
+  funext x
+  dsimp [F]
+  rw [pow_succ]
+  unfold marginalSymbol
+  linear_combination -p * (1-2*p*(1-Real.cos x))^N * addcos x
+
+private theorem lw_coeff (p : ℝ) (N:ℕ) (q z : ℤ) :
+    lw p (pt q) N z = marginalCoeff p N (z-q) := by
+  induction N generalizing z with
+  | zero =>
+    rw [coeff_zero]; simp [lw,pt,sub_eq_zero]
+  | succ N ih =>
+    rw [coeff_succ]
+    simp only [lw,ih,show z+1-q=z-q+1 by omega,show z-1-q=z-q-1 by omega]
+
+/-- Exact Fourier coefficient at displacement q for the finite marginal walk. -/
+theorem localMass_fourier (p : ℝ) (N:ℕ) (q : ℤ) :
+    localMass p N q = fourierAvg (fun θ =>
+      Real.cos ((q:ℝ)*θ)*(1-2*p*(1-Real.cos θ))^N) := by
+  unfold localMass
+  rw [lw_coeff]
+  simp [marginalCoeff,marginalSymbol,neg_mul]
+
+theorem mean_finite_fourier (k m : ℕ) :
+    let p := ((m+3:ℕ):ℝ)⁻¹
+    oneMean (k+1) (m+3) = 2*((k+1:ℕ):ℝ)*p*
+      (fourierAvg (fun θ => marginalSymbol p θ^k) +
+       fourierAvg (fun θ => Real.cos θ * marginalSymbol p θ^k)) := by
+  dsimp only
+  rw [mean_two_local_masses]
+  rw [localMass_fourier,localMass_fourier]
+  simp [marginalSymbol]
+
+#print axioms localMass_fourier
+#print axioms mean_finite_fourier
+end
+end BanicEdges
+
+/-! ## OriginalVarianceReconstructionAddon -/
+
+namespace BanicEdges
+open OMA.MultinomialSharedSteps
+noncomputable section
+
+/-- The exact disjoint-pair Fourier identity, with its left side expressed in terms
+of the original labelled multinomial sample rather than the auxiliary walk. -/
+theorem original_disjoint_fourier (k m : ℕ) :
+    let p := ((m+4 : ℕ) : ℝ)⁻¹
+    (2*Real.pi)^2 * pathCov (k+1) (m+4) 0 2 =
+      ∫ r : ℝ in -Real.pi..Real.pi, ∫ s : ℝ in -Real.pi..Real.pi,
+        -4*p^2*((k+1 : ℕ):ℝ)*∫ u : ℝ in 0..1,
+          (1-2*p*(1-Real.cos r)-2*p*(1-Real.cos s)+
+            u*((2*p*(1-Real.cos r))*(2*p*(1-Real.cos s))))^k := by
+  dsimp only
+  rw [covariance_disjoint_walk]
+  exact disjoint_covariance_integral _ _
+
+/-- The original open-chain variance in terms of the marginal Fourier mean
+and the two endpoint laws of the common finite walk, for all N≥1 and n≥4. -/
+theorem original_variance_fourier_walk (k m : ℕ) :
+    let N := k+1
+    let n := m+4
+    let p := (n:ℝ)⁻¹
+    let M := 2*(N:ℝ)*p*(
+      fourierAvg (fun θ => marginalSymbol p θ^k) +
+      fourierAvg (fun θ => Real.cos θ*marginalSymbol p θ^k))
+    officialVariance N n =
+      ((n-1:ℕ):ℝ)*(2*(N:ℝ)/(n:ℝ)-M^2) +
+      2*((n-2:ℕ):ℝ)*sharedCov N n 1 +
+      ((n-2:ℕ):ℝ)*((n-3:ℕ):ℝ)*sharedCov N n 0 := by
+  dsimp only
+  rw [official_variance_decomposition, covariance_disjoint_walk,
+    show pathCov (k+1) (m+4) 0 1 = sharedCov (k+1) (m+4) 1 from
+      covariance_adjacent_walk (k+1) (m+1),
+    show pathCov (k+1) (m+4) 0 0 = 2*((k+1:ℕ):ℝ)/((m+4:ℕ):ℝ) -
+      oneMean (k+1) (m+4)^2 from by
+      simpa only [Nat.cast_add,Nat.cast_ofNat,Nat.cast_one, add_assoc,
+        show (1:ℝ)+3=4 by norm_num] using covariance_same_exact (k+1) (m+1)]
+  have hM := mean_finite_fourier k (m+1)
+  dsimp only at hM
+  rw [show oneMean (k+1) (m+4) = _ from hM]
+
+#print axioms original_disjoint_fourier
+#print axioms original_variance_fourier_walk
+end
+end BanicEdges
+
+/-! ## PoissonEdgeMix -/
+
+namespace OMA.PoissonEdgeMix
+open MeasureTheory ProbabilityTheory OMA.MultinomialSharedSteps
+open scoped NNReal BigOperators
+
+noncomputable def wt (s : ℝ) (i : Fin 6) := disjoint (1/4) i+s*MultinomialSharedSteps.slope (1/4) i
+
+lemma wt_nonneg {s : ℝ} (h : s ∈ Set.Icc (0:ℝ) 1) (i : Fin 6) : 0 ≤ wt s i := by
+  fin_cases i <;> norm_num [wt,disjoint,MultinomialSharedSteps.slope] <;> linarith [h.1,h.2]
+
+lemma wt_mass (s : ℝ) : ∑ i, wt s i = 1 := by
+  simp [wt,disjoint,MultinomialSharedSteps.slope,Fin.sum_univ_succ]
+  ring
+
+noncomputable def avg (s : ℝ) (m : ℕ) (f : ℤ × ℤ → ℝ) :=
+  walk (disjoint (1/4)) (MultinomialSharedSteps.slope (1/4)) jump f s m (0,0)
+
+def hit (j : ℤ) (y : ℤ × ℤ) : ℝ := if y.1 = j ∧ y.2 = j then 1 else 0
+
+lemma hit_range (j : ℤ) (y : ℤ × ℤ) : 0 ≤ hit j y ∧ hit j y ≤ 1 := by
+  simp [hit];split_ifs <;> norm_num
+
+lemma walk_unit_range {s : ℝ} (hs : s ∈ Set.Icc (0:ℝ) 1) (m : ℕ)
+    (f : ℤ × ℤ → ℝ) (hf : ∀ y, 0 ≤ f y ∧ f y ≤ 1) (x : ℤ × ℤ) :
+    0 ≤ walk (disjoint (1/4)) (MultinomialSharedSteps.slope (1/4)) jump f s m x ∧
+      walk (disjoint (1/4)) (MultinomialSharedSteps.slope (1/4)) jump f s m x ≤ 1 := by
+  induction m generalizing x with
+  | zero => exact hf x
+  | succ m ih =>
+    change 0 ≤ ∑ i, wt s i * walk _ _ jump f s m (x+jump i) ∧
+      (∑ i, wt s i * walk _ _ jump f s m (x+jump i)) ≤ 1
+    constructor
+    · exact Finset.sum_nonneg fun i _ => mul_nonneg (wt_nonneg hs i) (ih _).1
+    · calc
+        _ ≤ ∑ i, wt s i * 1 := Finset.sum_le_sum fun i _ =>
+          mul_le_mul_of_nonneg_left (ih _).2 (wt_nonneg hs i)
+        _ = 1 := by simpa using wt_mass s
+
+lemma avg_hit_range {s : ℝ} (hs : s ∈ Set.Icc (0:ℝ) 1) (m : ℕ) (j : ℤ) :
+    0 ≤ avg s m (hit j) ∧ avg s m (hit j) ≤ 1 :=
+  walk_unit_range hs m (hit j) (hit_range j) _
+
+lemma avg_scale {s c : ℝ} {f : ℤ × ℤ → ℝ} (m : ℕ) :
+    avg s m (fun x => c*f x) = c*avg s m f := by
+  suffices h : ∀ x, walk (disjoint (1/4)) (MultinomialSharedSteps.slope (1/4)) jump (fun x => c*f x) s m x =
+      c*walk (disjoint (1/4)) (MultinomialSharedSteps.slope (1/4)) jump f s m x from h _
+  induction m with
+  | zero => exact fun _ => rfl
+  | succ m ih => intro x; simp only [walk,funext ih,step_count]
+
+/-- The actual Poisson mass, at the total count before marking. -/
+noncomputable def μ (r : ℝ≥0) (k : ℕ) : ℝ := (poissonMeasure r).real {k}
+
+lemma mass_zero_le (r : ℝ≥0) (k : ℕ) : 0 ≤ μ r k := measureReal_nonneg
+
+lemma mass_hasSum (r : ℝ≥0) : HasSum (μ r) 1 := by
+  change HasSum (fun k => (poissonMeasure r).real {k}) 1
+  simpa only [poissonMeasure_real_singleton] using hasSum_one_poissonMeasure r
+
+lemma mass_shift (r : ℝ≥0) (k : ℕ) : μ r (k+1)*((k+1:ℕ):ℝ) = (r:ℝ)*μ r k := by
+  rw [μ,μ,poissonMeasure_real_singleton,poissonMeasure_real_singleton,Nat.factorial_succ,pow_succ]
+  have h1 : (k.factorial:ℝ) ≠ 0 := by positivity
+  have h2 : ((k+1:ℕ):ℝ) ≠ 0 := by positivity
+  push_cast
+  field_simp <;> ring
+
+noncomputable def poissonHit (r : ℝ≥0) (s : ℝ) (j : ℤ) : ℝ :=
+  ∑' m : ℕ, μ r m * avg s m (hit j)
+
+lemma poisson_hit_summable (r : ℝ≥0) {s : ℝ} (hs : s ∈ Set.Icc (0:ℝ) 1) (j : ℤ) :
+    Summable (fun m => μ r m * avg s m (hit j)) := by
+  apply Summable.of_nonneg_of_le _ _ (mass_hasSum r).summable
+  · intro m;exact mul_nonneg (mass_zero_le r m) (avg_hit_range hs m j).1
+  · intro m;exact mul_le_of_le_one_right (mass_zero_le r m) (avg_hit_range hs m j).2
+
+lemma exchange_hit (r : ℝ≥0) (j : ℤ) :
+    HasSum (fun m : ℕ => μ r m * ∫ s : ℝ in 0..1, (1-s)*avg s m (hit j))
+      (∫ s : ℝ in 0..1, (1-s)*poissonHit r s j) := by
+  let f (m : ℕ) (s : ℝ) := μ r m * ((1-s)*avg s m (hit j))
+  have h := intervalIntegral.hasSum_integral_of_dominated_convergence
+    (μ:=volume) (a:=0) (b:=1) (F:=f) (f:=fun s => (1-s)*poissonHit r s j)
+    (fun m _ => μ r m)
+  have hm (m : ℕ) : Continuous (f m) :=
+    continuous_const.mul ((continuous_const.sub continuous_id).mul
+      (walk_continuous (disjoint (1/4)) (MultinomialSharedSteps.slope (1/4)) jump (hit j) m (0,0)))
+  have hbound (m : ℕ) : ∀ᵐ s : ℝ, s ∈ Set.uIoc (0:ℝ) 1 → ‖f m s‖ ≤ μ r m := by
+    apply ae_of_all;intro s hs
+    rw [Set.uIoc_of_le zero_le_one] at hs
+    obtain ⟨h₁,h₂⟩ := avg_hit_range (show s ∈ Set.Icc 0 1 from ⟨hs.1.le,hs.2⟩) m j
+    have hs' : 0 ≤ 1-s := by linarith [hs.2]
+    have hpos : 0 ≤ f m s := mul_nonneg (mass_zero_le r m) (mul_nonneg hs' h₁)
+    rw [Real.norm_eq_abs,abs_of_nonneg hpos]
+    exact mul_le_of_le_one_right (mass_zero_le r m) (mul_le_one₀ (by linarith [hs.1]) h₁ h₂)
+  have hlim : ∀ᵐ t : ℝ, t ∈ Set.uIoc (0:ℝ) 1 →
+      HasSum (fun n => f n t) ((1-t)*poissonHit r t j) := by
+    apply ae_of_all;intro s hs
+    rw [Set.uIoc_of_le zero_le_one] at hs
+    have hz := (poisson_hit_summable r (show s ∈ Set.Icc 0 1 from ⟨hs.1.le,hs.2⟩) j).hasSum.mul_left (1-s)
+    simpa only [f,poissonHit,mul_left_comm] using hz
+  have hh := h (fun m => (hm m).aestronglyMeasurable) hbound
+    (ae_of_all _ fun _ _ => (mass_hasSum r).summable) intervalIntegrable_const hlim
+  simpa only [f,intervalIntegral.integral_const_mul] using hh
+
+#print axioms exchange_hit
+lemma avg_gain (m : ℕ) :
+    avg 1 (m+2) edgeProduct - avg 0 (m+2) edgeProduct =
+    (((m+2:ℕ):ℝ)/4) * avg 0 (m+1) (hit 0) +
+      (((m+2:ℕ):ℝ)*((m+1:ℕ):ℝ)/4) * ∫ s : ℝ in 0..1, (1-s)*avg s m (hit (-1)) := by
+  have h := finite_interpolation_identity (1/4) m
+  have f0 : (fun y : ℤ × ℤ => if y.1=0 ∧ y.2=0 then (1/4 : ℝ) else 0) =
+      fun y => (1/4 : ℝ)*hit 0 y := by funext y; simp [hit]
+  have f1 : (fun y : ℤ × ℤ => if y.1 = -1 ∧ y.2 = -1 then (4*(1/4)^2 : ℝ) else 0) =
+      fun y => (1/4 : ℝ)*hit (-1) y := by funext y;simp [hit];split_ifs <;> norm_num
+  rw [f0,f1] at h
+  change avg 1 (m+2) edgeProduct = avg 0 (m+2) edgeProduct +
+      _ * avg 0 (m+1) (fun y => (1/4 : ℝ)*hit 0 y) +
+      ∫ t : ℝ in 0..1, (1-t)*((((m+2:ℕ):ℝ)*((m+1:ℕ):ℝ)) *
+        avg t m (fun y => (1/4 : ℝ)*hit (-1) y)) at h
+  simp_rw [avg_scale] at h
+  have hfun : (fun t : ℝ => (1-t)*((((m+2:ℕ):ℝ)*((m+1:ℕ):ℝ)) *
+      ((1/4)*avg t m (hit (-1))))) =
+      fun t => (((m+2:ℕ):ℝ)*((m+1:ℕ):ℝ)/4) * ((1-t)*avg t m (hit (-1))) := by
+    funext;ring
+  rw [show (∫ t : ℝ in 0..1, (1-t)*((((m+2:ℕ):ℝ)*((m+1:ℕ):ℝ)) *
+      ((1/4)*avg t m (hit (-1))))) = (((m+2:ℕ):ℝ)*((m+1:ℕ):ℝ)/4) *
+      ∫ t : ℝ in 0..1,(1-t)*avg t m (hit (-1)) from
+      congrArg (fun f : ℝ → ℝ => ∫ t : ℝ in 0..1, f t) hfun |>.trans
+        (intervalIntegral.integral_const_mul _ _)] at h
+  linarith
+
+def pad (k : ℕ) (f : ℕ → ℝ) (n : ℕ) := if n < k then 0 else f (n-k)
+
+lemma pad_hasSum {f : ℕ → ℝ} {a : ℝ} (k : ℕ) (h : HasSum f a) : HasSum (pad k f) a := by
+  have hz : ∑ i ∈ Finset.range k, pad k f i = 0 :=
+    Finset.sum_eq_zero (fun i hi => by simp [pad,Finset.mem_range.mp hi])
+  rw [←hasSum_nat_add_iff' k,hz,sub_zero]
+  simpa [pad] using h
+
+/-- Exact covariance gain under Poisson marking. The count of all proposed draws
+has the actual Poisson distribution of mean r; the intensity per affected bin is r/4. -/
+theorem poisson_gain (r : ℝ≥0) :
+    HasSum (fun m => μ r m*(avg 1 m edgeProduct - avg 0 m edgeProduct))
+      (((r:ℝ)/4)*poissonHit r 0 0 +
+        ((r:ℝ)^2/4)*(∫ s : ℝ in 0..1, (1-s)*poissonHit r s (-1))) := by
+  let A (m : ℕ) := ((r:ℝ)/4)*(μ r m * avg 0 m (hit 0))
+  let B (m : ℕ) := ((r:ℝ)^2/4)*(μ r m * ∫ s : ℝ in 0..1, (1-s)*avg s m (hit (-1)))
+  have hA : HasSum A (((r:ℝ)/4)*poissonHit r 0 0) :=
+    (poisson_hit_summable r (show (0:ℝ) ∈ Set.Icc 0 1 by simp) 0).hasSum.mul_left _
+  have hB : HasSum B (((r:ℝ)^2/4)*(∫ s : ℝ in 0..1, (1-s)*poissonHit r s (-1))) :=
+    (exchange_hit r (-1)).mul_left _
+  have hs := (pad_hasSum 1 hA).add (pad_hasSum 2 hB)
+  convert hs using 1
+  funext n
+  rcases n with _ | _ | m
+  · simp [avg,walk,edgeProduct,absZ,pad]
+  · have hz := mass_shift r 0
+    norm_num [avg,walk,step,jump,edgeProduct,hit,absZ,Fin.sum_univ_succ,disjoint,
+      MultinomialSharedSteps.slope,A,pad] at * <;> linarith
+  · change μ r (m+2) * (avg 1 (m+2) edgeProduct - avg 0 (m+2) edgeProduct) =
+      pad 1 A (m+2)+pad 2 B (m+2)
+    rw [avg_gain]
+    simp only [pad,show ¬ m+2<1 by omega,show ¬ m+2<2 by omega, ite_false,
+      show m+2-1=m+1 by omega,show m+2-2=m by omega,A,B]
+    have h₁ := mass_shift r (m+1)
+    have h₂ := mass_shift r m
+    linear_combination (avg 0 (m+1) (hit 0)/4)*h₁ +
+      (((m+1:ℕ):ℝ)/4*(∫ s : ℝ in 0..1,(1-s)*avg s m (hit (-1))))*h₁ +
+      ((r:ℝ)/4*(∫ s : ℝ in 0..1,(1-s)*avg s m (hit (-1))))*h₂
+
+#print axioms poisson_gain
+
+end OMA.PoissonEdgeMix
+
+/-! ## SkellamEdge -/
+
+namespace OMA.SkellamEdge
+
+open MeasureTheory Set Filter Real
+open scoped Topology Interval
+
+noncomputable def phi (t x : ℝ) := Real.exp (-2*t*(1-Real.cos x))
+noncomputable def avg (f : ℝ → ℝ) : ℝ := (∫ x : ℝ in -Real.pi..Real.pi, f x)/(2*Real.pi)
+noncomputable def p0 (t : ℝ) : ℝ := avg (phi t)
+noncomputable def p1 (t : ℝ) : ℝ := avg (fun x => Real.cos x * phi t x)
+noncomputable def w (t : ℝ) : ℝ := p0 t + p1 t
+noncomputable def bracket (t : ℝ) : ℝ := 2-(4*t*(w t)^2 + 2*(p0 t)^2)
+
+theorem phi_le_one {t : ℝ} (ht : 0 ≤ t) (x : ℝ) : phi t x ≤ 1 := by
+  apply Real.exp_le_one_iff.mpr
+  have hx : 0 ≤ 1-Real.cos x := sub_nonneg.mpr (Real.cos_le_one _)
+  nlinarith [mul_nonneg ht hx]
+
+theorem phi_t_deriv (t x : ℝ) :
+    HasDerivAt (fun s => phi s x) (-2*(1-Real.cos x)*phi t x) t := by
+  have h := (((hasDerivAt_id t).const_mul (-2)).mul_const (1-Real.cos x)).exp
+  convert! h using 1 <;> simp [phi] <;> ring
+
+theorem avg_weight_deriv (f : ℝ → ℝ) (hf : Continuous f) (B : ℝ) (hfB : ∀ x, |f x| ≤ B)
+    {t : ℝ} (ht : 0 < t) :
+    HasDerivAt (fun s => avg (fun x => f x*phi s x))
+      (avg (fun x => f x * (-2*(1-Real.cos x)*phi t x))) t := by
+  let F (s x : ℝ) := f x * phi s x
+  let G (s x : ℝ) := f x * (-2*(1-Real.cos x)*phi s x)
+  have hF (s : ℝ) : Continuous (F s) := by unfold F phi; fun_prop
+  have hG (s : ℝ) : Continuous (G s) := by unfold G phi; fun_prop
+  have h := intervalIntegral.hasDerivAt_integral_of_dominated_loc_of_deriv_le
+    (μ:=volume) (a := -Real.pi) (b := Real.pi) (F := F) (F' := G)
+    (s := Ioi (0:ℝ)) (bound := fun _ => 4*B) (Ioi_mem_nhds ht)
+    (Filter.Eventually.of_forall fun s => (hF s).aestronglyMeasurable)
+    ((hF t).intervalIntegrable _ _) (hG t).aestronglyMeasurable
+    (Filter.Eventually.of_forall (fun x _ s hs => by
+      have hpos := Real.exp_pos (-2*s*(1-Real.cos x))
+      have hu := phi_le_one (le_of_lt hs) x
+      have hw := Real.cos_le_one x
+      have hl := Real.neg_one_le_cos x
+      have hk : 0 ≤ 1-Real.cos x := by linarith
+      simp only [G,Real.norm_eq_abs, abs_mul, abs_of_nonneg hk,
+        abs_of_nonneg (show 0 ≤ phi s x from le_of_lt hpos)]
+      norm_num
+      nlinarith [hfB x, abs_nonneg (f x),mul_nonneg (abs_nonneg (f x)) hk,
+        mul_nonneg (abs_nonneg (f x)) (show 0 ≤ 1+Real.cos x by linarith),
+        mul_nonneg (mul_nonneg (abs_nonneg (f x)) hk) (sub_nonneg.mpr hu)]))
+    (intervalIntegrable_const) (Filter.Eventually.of_forall fun x _ s _ =>
+      (phi_t_deriv s x).const_mul (f x))
+  exact h.2.div_const _
+
+theorem avg_sum (f g : ℝ → ℝ) (hf : Continuous f) (hg : Continuous g) :
+    avg (fun x => f x+g x) = avg f + avg g := by
+  simp only [avg, intervalIntegral.integral_add (hf.intervalIntegrable _ _) (hg.intervalIntegrable _ _),add_div]
+
+theorem avg_scale (c : ℝ) (f : ℝ → ℝ) : avg (fun x => c*f x) = c*avg f := by
+  unfold avg
+  rw [intervalIntegral.integral_const_mul]
+  ring
+
+theorem p0_deriv {t : ℝ} (ht : 0 < t) : HasDerivAt p0 (2*(p1 t-p0 t)) t := by
+  have h := avg_weight_deriv (fun _ => (1:ℝ)) continuous_const 1 (by simp) ht
+  simp only [one_mul] at h
+  change HasDerivAt p0 _ t at h
+  apply h.congr_deriv
+  have hs (x : ℝ) : -2*(1-Real.cos x)*phi t x =
+      2*(Real.cos x*phi t x)+ (-2)*phi t x := by ring
+  simp_rw [hs]
+  rw [avg_sum _ _ (by unfold phi;fun_prop) (by unfold phi;fun_prop), avg_scale,avg_scale]
+  unfold p0 p1
+  ring
+
+theorem w_as_avg (t : ℝ) :
+    w t = avg (fun x => (1+Real.cos x)*phi t x) := by
+  simp_rw [add_mul, one_mul]
+  rw [avg_sum _ _ (by unfold phi; fun_prop) (by unfold phi;fun_prop)]
+  rfl
+
+theorem ibp (t : ℝ) : 2*t*avg (fun x => (Real.sin x)^2*phi t x) = p1 t := by
+  let integrand (x : ℝ) := Real.cos x * phi t x + (-2*t)*((Real.sin x)^2*phi t x)
+  have deriv (x : ℝ) : HasDerivAt (fun x => Real.sin x*phi t x) (integrand x) x := by
+    have dphi := ((((Real.hasDerivAt_cos x).const_sub 1).const_mul (-2*t))).exp
+    convert! (Real.hasDerivAt_sin x).mul dphi using 1 <;> simp [integrand,phi] <;> ring
+  have hc : Continuous integrand := by unfold integrand phi;fun_prop
+  have h := intervalIntegral.integral_eq_sub_of_hasDerivAt
+    (fun x (_ : x ∈ Set.uIcc (-Real.pi) Real.pi) => deriv x) (hc.intervalIntegrable _ _)
+  simp [Real.sin_pi] at h
+  have hz : avg integrand = 0 := by simp [avg, h]
+  unfold integrand at hz
+  rw [avg_sum _ _ (by unfold phi;fun_prop) (by unfold phi;fun_prop),avg_scale] at hz
+  dsimp only [p1]
+  linarith
+
+theorem w_deriv {t : ℝ} (ht : 0 < t) :
+    HasDerivAt w (-2*avg (fun x => (Real.sin x)^2*phi t x)) t := by
+  have hw := avg_weight_deriv (fun x => 1+Real.cos x) (by fun_prop) 2
+    (fun x => by rw [abs_of_nonneg (by linarith [Real.neg_one_le_cos x])]; linarith [Real.cos_le_one x]) ht
+  simp_rw [←w_as_avg] at hw
+  apply hw.congr_deriv
+  have h (x : ℝ) : (1+Real.cos x)*(-2*(1-Real.cos x)*phi t x) =
+    -2*((Real.sin x)^2*phi t x) := by
+    rw [Real.sin_sq];ring
+  simp_rw [h]
+  exact avg_scale _ _
+
+theorem bracket_deriv {t : ℝ} (ht : 0 < t) :
+    HasDerivAt bracket (4*(p0 t - p1 t)^2) t := by
+  have h := ((((hasDerivAt_id t).const_mul 4).mul ((w_deriv ht).pow 2)).add
+    (((p0_deriv ht).pow 2).const_mul 2))
+  apply (h.const_sub 2).congr_deriv
+  dsimp
+  have hi := ibp t
+  unfold w
+  linear_combination (8*(p0 t+p1 t))*hi
+
+theorem bracket_mono : MonotoneOn bracket (Ioi 0) := by
+  apply monotoneOn_of_deriv_nonneg (convex_Ioi _)
+  · exact fun t ht => (bracket_deriv ht).continuousAt.continuousWithinAt
+  · exact fun t ht => (bracket_deriv (interior_subset ht)).differentiableAt.differentiableWithinAt
+  · intro t ht
+    have hv : 0 < t := interior_subset ht
+    rw [(bracket_deriv hv).deriv]
+    positivity
+
+#print axioms bracket_deriv
+#print axioms bracket_mono
+
+end OMA.SkellamEdge
+
+/-! ## SkellamGaussian -/
+
+namespace OMA.SkellamEdge
+
+open Real Set Filter MeasureTheory
+open scoped Topology Interval
+
+noncomputable def gauss (x : ℝ) := Real.exp (-(x^2))
+noncomputable def cut (R : ℝ) : ℝ := ∫ x : ℝ in -R..R, gauss x
+
+theorem cut_nonneg {R : ℝ} (hR : 0 ≤ R) : 0 ≤ cut R :=
+  intervalIntegral.integral_nonneg (by linarith) (fun _ _ => (Real.exp_pos _).le)
+
+theorem cut_limit : Tendsto cut atTop (𝓝 (Real.sqrt Real.pi)) := by
+  have hi : Integrable gauss := by
+    unfold gauss
+    simpa using (integrable_exp_neg_mul_sq (b:=1) zero_lt_one)
+  have h := intervalIntegral_tendsto_integral (μ:=volume) (f:=gauss) hi
+    tendsto_neg_atTop_atBot (tendsto_id : Tendsto (fun x : ℝ => x) atTop atTop)
+  have hv : (∫ x : ℝ, gauss x) = Real.sqrt Real.pi := by
+    simpa [gauss] using integral_gaussian (1:ℝ)
+  rw [hv] at h
+  exact h
+
+/-- A cutoff lower bound on the rescaled tie plus next-neighbor probabilities
+that uses only cos(x) ≥ 1-x²/2. -/
+theorem lower_cut {R u : ℝ} (hR : 0 ≤ R) (hu : 0 < u) (hsmall : R/u ≤ 1) :
+    ((2-(R/u)^2/2)*cut R)/(2*Real.pi) ≤ u*w (u^2) := by
+  let d := R/u
+  have hd : 0 ≤ d := div_nonneg hR hu.le
+  have hp : d ≤ Real.pi := by dsimp only [d]; linarith [Real.two_le_pi]
+  have hd' : 0 ≤ 2-d^2/2 := by nlinarith [mul_nonneg hd (show 0 ≤ 1-d from sub_nonneg.mpr hsmall),sq_nonneg (1-d)]
+  let f : ℝ → ℝ := fun x => (1+Real.cos x)*phi (u^2) x
+  have fc : Continuous f := by unfold f phi; fun_prop
+  have fn (x : ℝ) : 0 ≤ f x := mul_nonneg (by linarith [Real.neg_one_le_cos x]) (Real.exp_pos _).le
+  have less (x : ℝ) (hx : x ∈ Icc (-d) d) :
+      (2-d^2/2)*gauss (u*x) ≤ f x := by
+    have xx : x^2 ≤ d^2 := by nlinarith [mul_nonneg (sub_nonneg.mpr hx.2) (show 0 ≤ d+x by linarith [hx.1])]
+    have hh := Real.one_sub_sq_div_two_le_cos (x:=x)
+    have he : gauss (u*x) ≤ phi (u^2) x := by
+      apply Real.exp_le_exp.mpr
+      nlinarith [mul_nonneg (sq_nonneg u) (sub_nonneg.mpr hh)]
+    exact mul_le_mul (by linarith) he (Real.exp_pos _).le (by linarith [Real.neg_one_le_cos x])
+  have h1 := intervalIntegral.integral_mono_on (μ:=volume) (a := -d) (b := d)
+    (f:=fun x => (2-d^2/2)*gauss (u*x)) (g:=f) (by linarith)
+    ((show Continuous (fun x : ℝ => (2-d^2/2)*gauss (u*x)) by unfold gauss;fun_prop).intervalIntegrable _ _)
+    (fc.intervalIntegrable _ _) less
+  have h2 := intervalIntegral.integral_mono_interval (a := -d) (b := d) (c := -Real.pi) (d := Real.pi)
+    (f:=f) (μ:=volume) (by linarith) (by linarith) hp
+    (Filter.Eventually.of_forall fn) (fc.intervalIntegrable _ _)
+  have hx : u*d = R := by dsimp [d];field_simp
+  have hh := h1.trans h2
+  rw [intervalIntegral.integral_const_mul,intervalIntegral.integral_comp_mul_left gauss hu.ne',
+    mul_neg, hx] at hh
+  rw [w_as_avg,avg]
+  change ((2-d^2/2)*cut R)/(2*Real.pi) ≤ u*((∫ x : ℝ in -Real.pi..Real.pi,f x)/(2*Real.pi))
+  dsimp only [smul_eq_mul] at hh
+  change (2 - d^2/2) * (u⁻¹ * cut R) ≤ _ at hh
+  have hfinal := mul_le_mul_of_nonneg_left hh hu.le
+  calc
+    _ = (u*((2-d^2/2)*(u⁻¹*cut R)))/(2*Real.pi) := by field_simp
+    _ ≤ _ := by rw [←mul_div_assoc]; exact div_le_div_of_nonneg_right hfinal (by positivity)
+
+theorem bracket_le_gaussian {t : ℝ} (ht : 0 < t) :
+    bracket t ≤ 2-4/Real.pi := by
+  have cutBound (R : ℝ) (hR : 0 ≤ R) : bracket t ≤ 2 - 4*(cut R / Real.pi)^2 := by
+    let L := fun u : ℝ => ((2-(R/u)^2/2)*cut R)/(2*Real.pi)
+    have hlim : Tendsto L atTop (𝓝 (cut R / Real.pi)) := by
+      have hs : Tendsto (fun u : ℝ => R/u) atTop (𝓝 0) := tendsto_const_nhds.div_atTop tendsto_id
+      have hh := (((tendsto_const_nhds (x:=(2:ℝ))).sub ((hs.pow 2).div_const 2)).mul_const (cut R)).div_const (2*Real.pi)
+      convert! hh using 1
+      simp
+      field_simp
+    have hle : ∀ᶠ u : ℝ in atTop, bracket t ≤ 2-4*(L u)^2 := by
+      filter_upwards [eventually_ge_atTop (max (max t 1) R)] with u hu
+      have hu1 : 1 ≤ u := le_trans (le_trans (le_max_right t 1) (le_max_left _ _)) hu
+      have hup : 0 < u := by linarith
+      have hRu : R/u ≤ 1 := (div_le_one hup).mpr (le_trans (le_max_right _ _) hu)
+      have htu : t ≤ u^2 := by
+        have htu' := le_trans (le_trans (le_max_left t 1) (le_max_left _ R)) hu
+        nlinarith [mul_nonneg (show 0 ≤ u-1 by linarith) (show 0 ≤ u by linarith)]
+      have hm := bracket_mono ht (sq_pos_of_pos hup) htu
+      have hlow := lower_cut hR hup hRu
+      have hL : 0 ≤ L u := by
+        have hnu := div_nonneg hR hup.le
+        have hds : (R/u)^2 ≤ 1 := by nlinarith [mul_nonneg (sub_nonneg.mpr hRu) (show 0 ≤ 1+R/u by linarith)]
+        dsimp [L];exact div_nonneg (mul_nonneg (by linarith) (cut_nonneg hR)) (by positivity)
+      change L u ≤ u*w (u^2) at hlow
+      change bracket t ≤ 2-(4*u^2*(w (u^2))^2+2*(p0 (u^2))^2) at hm
+      nlinarith [sq_nonneg (p0 (u^2)),mul_nonneg (sub_nonneg.mpr hlow) (by linarith : 0 ≤ u*w (u^2)+L u)]
+    exact ge_of_tendsto ((tendsto_const_nhds (x:=(2:ℝ))).sub ((hlim.pow 2).const_mul 4)) hle
+  have h := ge_of_tendsto ((tendsto_const_nhds (x:=(2:ℝ))).sub (((cut_limit.div_const Real.pi).pow 2).const_mul 4))
+    (Filter.eventually_atTop.2 ⟨0, fun R hR => cutBound R hR⟩)
+  convert! h using 1
+  field_simp [ne_of_gt Real.pi_pos]
+  nlinarith [Real.sq_sqrt Real.pi_pos.le]
+
+#print axioms bracket_le_gaussian
+end OMA.SkellamEdge
+
+/-! ## SkellamPoisson -/
+
+namespace OMA.SkellamEdge
+
+open MeasureTheory ProbabilityTheory Real Set
+open scoped NNReal Interval Topology
+
+noncomputable abbrev pairLaw (r : ℝ≥0) := (poissonMeasure r).prod (poissonMeasure r)
+def diff (a : ℕ × ℕ) : ℤ := (a.1:ℤ) - a.2
+noncomputable def freq (j : ℤ) (x : ℝ) (a : ℕ × ℕ) : ℝ := ((diff a-j : ℤ):ℝ)*x
+noncomputable def eic (x : ℝ) : ℂ := Complex.exp ((x : ℂ)*Complex.I)
+
+lemma char_single (r : ℝ≥0) (x : ℝ) :
+    (∫ k : ℕ, eic (x*(k:ℝ)) ∂poissonMeasure r) = Complex.exp ((r:ℂ)*(eic x-1)) := by
+  have h := charFun_map_cast_poissonMeasure r x
+  rw [charFun_apply_real,integral_map .of_discrete (by fun_prop)] at h
+  simpa [eic] using h
+
+lemma char_pair (r : ℝ≥0) (j : ℤ) (x : ℝ) :
+    (∫ a, eic (freq j x a) ∂pairLaw r) = eic (-((j:ℝ)*x)) * ((phi r x : ℝ):ℂ) := by
+  have h (a : ℕ × ℕ) : eic (freq j x a) =
+      eic (-((j:ℝ)*x)) * (eic (x*(a.1:ℝ)) * eic ((-x)*(a.2:ℝ))) := by
+    unfold eic freq diff
+    rw [←Complex.exp_add,←Complex.exp_add]
+    congr 1
+    push_cast
+    ring
+  simp_rw [h]
+  rw [integral_const_mul,pairLaw, integral_prod_mul (fun n : ℕ => eic (x*(n:ℝ))) (fun n : ℕ => eic ((-x)*(n:ℝ))), char_single, char_single,←Complex.exp_add]
+  congr 1
+  rw [phi,Complex.ofReal_exp]
+  congr 1
+  simp only [eic,Complex.exp_ofReal_mul_I,Real.cos_neg,Real.sin_neg]
+  push_cast
+  ring
+
+lemma cos_pair (r : ℝ≥0) (j : ℤ) (x : ℝ) :
+    (∫ a, Real.cos (freq j x a) ∂pairLaw r) = Real.cos ((j:ℝ)*x) * phi r x := by
+  have hi : Integrable (fun a => eic (freq j x a)) (pairLaw r) := by
+    apply Integrable.of_bound (Measurable.of_discrete.aestronglyMeasurable) 1
+    filter_upwards with a
+    simp [eic]
+  have hh := integral_re hi
+  change (∫ a, (eic (freq j x a)).re ∂pairLaw r) = (∫ a, eic (freq j x a) ∂pairLaw r).re at hh
+  rw [char_pair] at hh
+  have hre (y : ℝ) : (eic y).re = Real.cos y := Complex.exp_ofReal_mul_I_re y
+  simpa only [Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im, mul_zero, sub_zero, hre, Real.cos_neg] using hh
+
+lemma avg_orthogonal (k : ℤ) :
+    (∫ x : ℝ in -Real.pi..Real.pi, Real.cos ((k:ℝ)*x)) =
+      if k = 0 then 2*Real.pi else 0 := by
+  split_ifs with hk
+  · simp [hk];ring
+  have hc : (k:ℝ) ≠ 0 := by exact_mod_cast hk
+  have hd (x : ℝ) : HasDerivAt (fun y : ℝ => Real.sin ((k:ℝ)*y))
+      (Real.cos ((k:ℝ)*x)*(k:ℝ)) x := (hasDerivAt_const_mul _).sin
+  have hh := intervalIntegral.integral_eq_sub_of_hasDerivAt (fun x _ => hd x)
+    ((show Continuous (fun x : ℝ => Real.cos ((k:ℝ)*x)*(k:ℝ)) by fun_prop).intervalIntegrable (μ:=volume) (-Real.pi) Real.pi)
+  rw [intervalIntegral.integral_mul_const, mul_neg,Real.sin_neg,Real.sin_int_mul_pi] at hh
+  exact (mul_eq_zero.mp (by simpa using hh)).resolve_right hc
+
+theorem fourier_mass (r : ℝ≥0) (j : ℤ) :
+    avg (fun x => Real.cos ((j:ℝ)*x)*phi r x) =
+      ∫ a, (if diff a = j then 1 else 0 : ℝ) ∂pairLaw r := by
+  let f (x : ℝ) (a : ℕ × ℕ) := Real.cos (freq j x a)
+  have hf : Integrable (Function.uncurry f) ((volume.restrict (uIoc (-Real.pi) Real.pi)).prod (pairLaw r)) := by
+    have : IsFiniteMeasure (volume.restrict (uIoc (-Real.pi) Real.pi)) := by change IsFiniteMeasure (volume.restrict (Ioc _ _)); infer_instance
+    have hm : Measurable (fun a : ℕ × ℕ => ((diff a-j:ℤ):ℝ)) := .of_discrete
+    have hm' : AEStronglyMeasurable (Function.uncurry f) ((volume.restrict (uIoc (-Real.pi) Real.pi)).prod (pairLaw r)) :=
+      (Real.continuous_cos.measurable.comp ((hm.comp measurable_snd).mul measurable_fst)).aestronglyMeasurable
+    apply Integrable.of_bound hm' 1
+    filter_upwards with a
+    exact (Real.norm_eq_abs _).trans_le (abs_le.mpr ⟨Real.neg_one_le_cos _,Real.cos_le_one _⟩)
+  have ha (a : ℕ × ℕ) : (∫ x in -Real.pi..Real.pi, f x a) =
+      (2*Real.pi)*(if diff a = j then 1 else 0 : ℝ) := by
+    unfold f freq
+    rw [avg_orthogonal]
+    by_cases h : diff a=j <;> simp [h,sub_eq_zero]
+  rw [avg]
+  simp_rw [←cos_pair r j]
+  change (∫ x in -Real.pi..Real.pi, (∫ a, f x a ∂pairLaw r))/(2*Real.pi) = _
+  rw [intervalIntegral_integral_swap hf]
+  simp_rw [ha]
+  rw [integral_const_mul]
+  field_simp [Real.pi_ne_zero]
+
+theorem p0_poisson (r : ℝ≥0) :
+    p0 r = ∫ a, (if diff a = 0 then 1 else 0 : ℝ) ∂pairLaw r := by
+  simpa [p0] using fourier_mass r 0
+
+theorem p1_poisson (r : ℝ≥0) :
+    p1 r = ∫ a, (if diff a = 1 then 1 else 0 : ℝ) ∂pairLaw r := by
+  simpa [p1] using fourier_mass r 1
+
+#print axioms p0_poisson
+#print axioms p1_poisson
+end OMA.SkellamEdge
+
+/-! ## PlanarRotate -/
+
+namespace MultinomialLinearMode.PoissonTail
+open MeasureTheory MeasureTheory.Measure Real
+open scoped ENNReal
+
+/-- Coordinates diagonalizing the interpolated covariance. -/
+noncomputable def diagonalCoords : (ℝ × ℝ) ≃ₗ[ℝ] (ℝ × ℝ) where
+  toFun p := (p.1+p.2, p.1-p.2)
+  invFun p := ((p.1+p.2)/2, (p.1-p.2)/2)
+  left_inv p := by ext <;> dsimp <;> ring
+  right_inv p := by ext <;> dsimp <;> ring
+  map_add' p q := by ext <;> dsimp <;> ring
+  map_smul' s p := by ext <;> dsimp <;> ring
+
+theorem abs_det_diagonalCoords :
+    |diagonalCoords.toLinearMap.det|=2 := by
+  let f := diagonalCoords.toLinearMap
+  have h : f.comp f = (2:ℝ) • LinearMap.id := by
+    apply LinearMap.ext
+    intro p
+    apply Prod.ext <;> simp [f,diagonalCoords, two_smul] <;> ring
+  have hd := congrArg LinearMap.det h
+  rw [LinearMap.det_comp, LinearMap.det_smul, LinearMap.det_id] at hd
+  norm_num at hd
+  change |f.det|=2
+  apply (sq_eq_sq₀ (abs_nonneg _) (by norm_num)).mp
+  rw [sq_abs]
+  nlinarith
+
+theorem integral_diagonalCoords (f : (ℝ × ℝ) → ℝ) :
+    (∫ x : ℝ × ℝ, f (diagonalCoords x)) = (1/2 : ℝ) * ∫ y : ℝ × ℝ, f y := by
+  haveI : IsAddHaarMeasure (volume : Measure (ℝ × ℝ)) := by rw [volume_eq_prod]; infer_instance
+  have hd : diagonalCoords.toLinearMap.det ≠ 0 := by
+    have h := abs_det_diagonalCoords
+    intro e
+    rw [e,abs_zero] at h
+    norm_num at h
+  have hm : MeasurableEmbedding diagonalCoords :=
+    diagonalCoords.toContinuousLinearEquiv.toHomeomorph.measurableEmbedding
+  rw [← hm.integral_map]
+  change (∫ x, f x ∂Measure.map diagonalCoords.toLinearMap volume) = _
+  rw [map_linearMap_addHaar_eq_smul_addHaar volume hd, integral_smul_measure, abs_inv,
+    abs_det_diagonalCoords]
+  norm_num [smul_eq_mul]
+
+#print axioms integral_diagonalCoords
+end MultinomialLinearMode.PoissonTail
+
+/-! ## EllipticRadius -/
+
+namespace MultinomialLinearMode.PoissonTail
+open Real Set MeasureTheory MeasureTheory.Measure
+open scoped ENNReal
+
+private noncomputable def twoScale (a b : ℝ) (ha : a ≠ 0) (hb : b ≠ 0) :
+    (ℝ × ℝ) ≃ₗ[ℝ] (ℝ × ℝ) where
+  toFun p := (a*p.1, b*p.2)
+  invFun p := (p.1/a, p.2/b)
+  left_inv p := by ext <;> simp [ha,hb]
+  right_inv p := by ext <;> dsimp <;> field_simp
+  map_add' p q := by ext <;> dsimp <;> ring
+  map_smul' s p := by ext <;> dsimp <;> ring
+
+theorem integral_twoScale {a b : ℝ} (ha : 0<a) (hb : 0<b) (F : (ℝ × ℝ) → ℝ) :
+    (∫ x : ℝ × ℝ, F (a*x.1, b*x.2)) = (a*b)⁻¹ * ∫ y, F y := by
+  let e := twoScale a b ha.ne' hb.ne'
+  have hf : e.toLinearMap = (LinearMap.mulLeft ℝ a).prodMap (LinearMap.mulLeft ℝ b) := by
+    apply LinearMap.ext
+    intro p
+    rfl
+  have hd : e.toLinearMap.det = a*b := by rw [hf, LinearMap.det_prodMap, LinearMap.det_mulLeft, LinearMap.det_mulLeft]
+  have hm : MeasurableEmbedding e := e.toContinuousLinearEquiv.toHomeomorph.measurableEmbedding
+  have : IsAddHaarMeasure (volume : Measure (ℝ × ℝ)) := by rw [volume_eq_prod]; infer_instance
+  change (∫ x, F (e x)) = _
+  rw [← hm.integral_map]
+  change (∫ x, F x ∂Measure.map e.toLinearMap volume) = _
+  rw [map_linearMap_addHaar_eq_smul_addHaar volume (show e.toLinearMap.det ≠ 0 by
+    rw [hd]; exact (mul_pos ha hb).ne'), hd, abs_of_pos (inv_pos.mpr (mul_pos ha hb)),
+    integral_smul_measure, ENNReal.toReal_ofReal (inv_nonneg.mpr (mul_pos ha hb).le)]
+  rfl
+
+theorem planarRadial (f : ℝ → ℝ) :
+    (∫ x : ℝ × ℝ, f (sqrt (x.1^2+x.2^2))) = 2*π*∫ r in Ioi 0, r*f r := by
+  rw [← integral_comp_polarCoord_symm, polarCoord_target]
+  have h (p : ℝ × ℝ) : sqrt ((polarCoord.symm p).1^2+(polarCoord.symm p).2^2) = |p.1| := by
+    change sqrt ((p.1*cos p.2)^2+(p.1*sin p.2)^2) = _
+    rw [show (p.1*cos p.2)^2+(p.1*sin p.2)^2=p.1^2 by
+      nlinarith [congrArg (fun t : ℝ => p.1^2*t) (sin_sq_add_cos_sq p.2)], sqrt_sq_eq_abs]
+  simp_rw [h, smul_eq_mul]
+  calc
+    _ = ∫ x in Ioi (0:ℝ) ×ˢ Ioo (-π) π, (x.1*f (|x.1|)) * (1:ℝ) := by simp
+    _ = (∫ x in Ioi (0:ℝ), x*f |x|) * ∫ _ in Ioo (-π) π, (1:ℝ) := by
+      rw [← setIntegral_prod_mul, volume_eq_prod]
+    _ = _ := by
+      simp only [integral_const, measureReal_restrict_apply MeasurableSet.univ, univ_inter,
+        volume_real_Ioo_of_le (a := -π) (b := π) (by linarith [pi_nonneg]), smul_eq_mul, mul_one]
+      have h' : (∫ x in Ioi (0:ℝ), x*f |x|) = ∫ x in Ioi (0:ℝ), x*f x := by
+        apply setIntegral_congr_fun measurableSet_Ioi
+        intro x hx
+        simp [abs_of_pos (show 0 < x from hx)]
+      rw [h']; ring
+
+theorem ellipticRadiusIntegral {s : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1) (f : ℝ → ℝ) :
+    (sqrt (4-s^2)/(2*π)) *
+        (∫ x : ℝ × ℝ, f (sqrt (2*x.1^2+2*s*x.1*x.2+2*x.2^2))) =
+      ∫ r in Ioi (0:ℝ), r*f r := by
+  let a := sqrt ((2+s)/2)
+  let b := sqrt ((2-s)/2)
+  have ha₂ : a^2=(2+s)/2 := sq_sqrt (by positivity)
+  have hb₂ : b^2=(2-s)/2 := sq_sqrt (by linarith)
+  have ha : 0<a := sqrt_pos.mpr (by positivity)
+  have hb : 0<b := sqrt_pos.mpr (by linarith)
+  have hdet : sqrt (4-s^2) = 2*a*b := by
+    apply (sq_eq_sq₀ (sqrt_nonneg _) (by positivity)).mp
+    rw [sq_sqrt (by nlinarith [mul_nonneg (show 0 ≤ 2-s by linarith) (show 0 ≤ 2+s by linarith)])]
+    calc
+      _ = 4*((2+s)/2)*((2-s)/2) := by ring
+      _ = _ := by rw [←ha₂,←hb₂]; ring
+  let F := fun x : ℝ × ℝ => f (sqrt (x.1^2+x.2^2))
+  let G := fun x : ℝ × ℝ => F (a*x.1,b*x.2)
+  have hq (x : ℝ×ℝ) : 2*x.1^2+2*s*x.1*x.2+2*x.2^2 =
+      (a*(x.1+x.2))^2+(b*(x.1-x.2))^2 := by
+    rw [mul_pow,mul_pow,ha₂,hb₂]; ring
+  have hid (x : ℝ×ℝ) : f (sqrt (2*x.1^2+2*s*x.1*x.2+2*x.2^2)) = G (diagonalCoords x) :=
+    congrArg (fun y => f (sqrt y)) (hq x)
+  simp_rw [hid]
+  rw [integral_diagonalCoords]
+  change _*((1/2)*∫ x : ℝ×ℝ, F (a*x.1, b*x.2)) = _
+  rw [integral_twoScale ha hb]
+  dsimp [F]
+  rw [planarRadial,hdet]
+  field_simp
+
+#print axioms ellipticRadiusIntegral
+end MultinomialLinearMode.PoissonTail
+
+/-! ## EllipseError -/
+
+namespace MultinomialLinearMode.PoissonTail
+open Real Set MeasureTheory
+
+noncomputable def radius (s : ℝ) (x : ℝ×ℝ) : ℝ :=
+  sqrt (2*x.1^2+2*s*x.1*x.2+2*x.2^2)
+noncomputable def normalizer (s : ℝ) : ℝ := sqrt (4-s^2)/(2*π)
+
+theorem positiveNormalizer {s : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1) : 0 < normalizer s := by
+  unfold normalizer
+  apply div_pos _ (by positivity)
+  apply sqrt_pos.mpr
+  nlinarith [pow_le_one₀ (n:=2) hs hs']
+
+noncomputable def radialKernel (s b : ℝ) (j : ℕ) (x : ℝ×ℝ) :=
+  (radius s x)^(2*j) * exp (-b*(radius s x)^2)
+
+theorem ellipseMoment {s b : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1) (hb : 0 < b) (j : ℕ) :
+    normalizer s * (∫ x, radialKernel s b j x) = (b⁻¹)^(j+1)*(1/2)*j.factorial := by
+  have h := ellipticRadiusIntegral hs hs' (fun r => r^(2*j)*exp (-b*r^2))
+  refine h.trans ?_
+  rw [← radialGaussianMoment b hb j]
+  apply setIntegral_congr_fun measurableSet_Ioi
+  intro r hr
+  dsimp
+  ring
+
+theorem ellipseKernelIntegrable {s b : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1) (hb : 0 < b) (j : ℕ) :
+    Integrable (radialKernel s b j) := by
+  by_contra hn
+  have hh := ellipseMoment hs hs' hb j
+  rw [integral_undef hn, mul_zero] at hh
+  have hpos : 0 < (b⁻¹)^(j+1)*(1/2)*(j.factorial : ℝ) := by positivity
+  linarith
+
+theorem positiveMixtureEnvelope {s : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1) (S : Finset ℕ)
+    (k : ℕ → ℕ) (b c : ℕ → ℝ) (hb : ∀ i ∈ S, 0 < b i) (F : (ℝ×ℝ) → ℝ)
+    (hF : ∀ x, |F x| ≤ ∑ i ∈ S, c i*radialKernel s (b i) (k i) x) :
+    |normalizer s*(∫ x, F x)| ≤
+      ∑ i ∈ S, c i * (((b i)⁻¹)^(k i+1)*(1/2)*(k i).factorial) := by
+  have hI (i) (hi : i ∈ S) : Integrable (fun x => c i*radialKernel s (b i) (k i) x) :=
+    (ellipseKernelIntegrable hs hs' (hb i hi) _).const_mul _
+  have h := integral_mono_of_nonneg (Filter.Eventually.of_forall (fun x => abs_nonneg (F x)))
+    (integrable_finsetSum S hI) (Filter.Eventually.of_forall hF)
+  rw [abs_mul,abs_of_pos (positiveNormalizer hs hs')]
+  refine (mul_le_mul_of_nonneg_left ((abs_integral_le_integral_abs).trans h) (positiveNormalizer hs hs').le).trans_eq ?_
+  rw [integral_finsetSum S hI, Finset.mul_sum]
+  apply Finset.sum_congr rfl
+  intro i hi
+  rw [integral_const_mul, ← ellipseMoment hs hs' (hb i hi) (k i)]
+  ring
+
+noncomputable def radialError (r : ℝ) :=
+  r^12/31104+7*r^10/5184+31*r^8/1920+7*r^6/120+r^4/24
+
+theorem integratedErrorBound {s t : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1) (ht : 400 ≤ t)
+    (F : (ℝ×ℝ) → ℝ) (hF : ∀ x, let r := radius s x
+      |F x| ≤ exp (-(11/24)*r^2)*radialError r/t^2 +
+        (r^16*exp (-((1/15):ℝ)*r^2)+r^22*exp (-((1/2):ℝ)*r^2))/t^8) :
+    |normalizer s*(∫ x, F x)| ≤ 27/t^2 := by
+  have ht0 : 0 < t := by linarith
+  let S := Finset.range 7
+  let k : ℕ → ℕ := fun i => match i with
+    | 0 => 2 | 1 => 3 | 2 => 4 | 3 => 5 | 4 => 6 | 5 => 8 | _ => 11
+  let b : ℕ → ℝ := fun i => match i with
+    | 5 => 1/15 | 6 => 1/2 | _ => 11/24
+  let c : ℕ → ℝ := fun i => match i with
+    | 0 => (1/24)/t^2 | 1 => (7/120)/t^2 | 2 => (31/1920)/t^2
+    | 3 => (7/5184)/t^2 | 4 => (1/31104)/t^2 | _ => 1/t^8
+  have hb (i) (hi : i ∈ S) : 0 < b i := by
+    have hm : i<7 := Finset.mem_range.mp hi
+    interval_cases i <;> norm_num [b]
+  have hp (x) : |F x| ≤ ∑ i ∈ S, c i * radialKernel s (b i) (k i) x := by
+    refine (hF x).trans_eq ?_
+    norm_num [S,k,b,c,Finset.sum_range_succ,radialKernel,radialError]
+    ring
+  refine (positiveMixtureEnvelope hs hs' S k b c hb F hp).trans ?_
+  norm_num [S,k,b,c,Finset.sum_range_succ,Nat.factorial]
+  field_simp
+  have hm := pow_le_pow_left₀ (by norm_num : (0:ℝ) ≤ 400) ht 6
+  norm_num at hm
+  nlinarith
+
+#print axioms integratedErrorBound
+end MultinomialLinearMode.PoissonTail
+
+/-! ## GaussianMomentLaw -/
+
+namespace MultinomialLinearMode.PoissonTail
+open Real Set MeasureTheory
+open scoped Nat
+
+private theorem unnormalizedEvenMoment {b : ℝ} (hb : 0 < b) (j : ℕ) :
+    (∫ x : ℝ, x^(2*j)*exp (-b*x^2)) =
+      b^(-((j:ℝ)+(1/2:ℝ))) * Gamma ((j:ℝ)+1/2) := by
+  have hp := integral_rpow_mul_exp_neg_mul_rpow (p:=2) (q:=((2*j:ℕ):ℝ)) (b:=b)
+    (by norm_num) (lt_of_lt_of_le (by norm_num : (-1:ℝ) < 0) (Nat.cast_nonneg _)) hb
+  have hi : (((2*j:ℕ):ℝ)+1)/2 = (j:ℝ)+1/2 := by push_cast; ring
+  have hj : -(((2*j:ℕ):ℝ)+1)/2 = -((j:ℝ)+1/2) := by push_cast; ring
+  rw [hi, hj] at hp
+  simp_rw [Real.rpow_natCast] at hp
+  have heven := integral_comp_abs (f:=fun x : ℝ => x^(2*j) * exp (-b*x^2))
+  have hpol (x : ℝ) : |x|^(2*j) = x^(2*j) := by rw [pow_mul,pow_mul,sq_abs]
+  simp_rw [hpol, sq_abs] at heven
+  rw [heven]
+  calc
+    _ = 2*(b^(-((j:ℝ)+(1/2:ℝ))) * (1/2) * Gamma ((j:ℝ)+1/2)) := by
+      congr 1
+      simpa using hp
+    _ = _ := by ring
+
+noncomputable def normalMoment (a : ℝ) (f : ℝ → ℝ) : ℝ :=
+  (∫ x : ℝ, f x * exp (-(1/(2*a))*x^2))/(∫ x : ℝ, exp (-(1/(2*a))*x^2))
+
+theorem normalMoment_even {a : ℝ} (ha : 0 < a) (j : ℕ) :
+    normalMoment a (fun x => x^(2*j)) = ((2*j-1)‼ : ℕ)*a^j := by
+  let b : ℝ := 1/(2*a)
+  have hb : 0 < b := by dsimp [b]; positivity
+  have h0 := unnormalizedEvenMoment hb 0
+  simp only [mul_zero, pow_zero, Nat.cast_zero, zero_add, one_mul, Gamma_one_half_eq] at h0
+  change (∫ x : ℝ, x^(2*j)*exp (-b*x^2))/(∫ x : ℝ, exp (-b*x^2)) = _
+  rw [unnormalizedEvenMoment hb j, h0, Gamma_nat_add_half, neg_add, Real.rpow_add hb,
+    Real.rpow_neg hb.le, Real.rpow_natCast]
+  have hb0 : b ≠ 0 := hb.ne'
+  have hpow : b^(-(1/2:ℝ)) ≠ 0 := (Real.rpow_pos_of_pos hb _).ne'
+  have hpi : sqrt π ≠ 0 := (sqrt_pos.mpr pi_pos).ne'
+  have hid : 2*b*a = 1 := by dsimp [b]; field_simp
+  have hx : (2:ℝ)^j*b^j*a^j = 1 := by rw [←mul_pow, ←mul_pow,hid,one_pow]
+  field_simp
+  nlinarith [hx]
+
+#print axioms normalMoment_even
+end MultinomialLinearMode.PoissonTail
+
+/-! ## PlanarCorrection -/
+
+namespace MultinomialLinearMode.PoissonTail
+open Real Set MeasureTheory
+open scoped Nat BigOperators
+
+private theorem normalMomentPoly {a : ℝ} (ha : 0 < a) (S : Finset ℕ) (p : ℕ → ℕ) (c : ℕ → ℝ) :
+    normalMoment a (fun x => ∑ i ∈ S, c i * x^(2*p i)) =
+      ∑ i ∈ S, c i * (((2*p i-1)‼ : ℕ)*a^(p i)) := by
+  simp_rw [← normalMoment_even ha]
+  unfold normalMoment
+  simp only [Finset.sum_mul, mul_assoc]
+  rw [integral_finsetSum]
+  · simp only [integral_const_mul, div_eq_mul_inv, Finset.sum_mul, mul_assoc]
+  · intro i hi
+    apply Integrable.const_mul
+    have h := integrable_rpow_mul_exp_neg_mul_sq
+      (show 0 < 1/(2*a) by positivity)
+      (lt_of_lt_of_le (by norm_num : (-1:ℝ) < 0) (Nat.cast_nonneg (2*p i)))
+    simp_rw [Real.rpow_natCast] at h
+    exact h
+
+private theorem jointMoments {a b : ℝ} (ha : 0 < a) (hb : 0 < b) (S : Finset ℕ)
+    (p q : ℕ → ℕ) (c : ℕ → ℝ) :
+    normalMoment a (fun z => normalMoment b (fun w =>
+      ∑ i ∈ S, (c i * z^(2*p i)) * w^(2*q i))) =
+    ∑ i ∈ S, (c i * (((2*q i-1)‼ : ℕ)*b^(q i))) * (((2*p i-1)‼ : ℕ)*a^(p i)) := by
+  simp_rw [normalMomentPoly hb]
+  calc
+    _ = normalMoment a (fun z => ∑ i ∈ S,
+        (c i * (((2*q i-1)‼ : ℕ)*b^(q i))) * z^(2*p i)) := by
+      congr 1
+      funext z
+      apply Finset.sum_congr rfl
+      intro i hi
+      ring
+    _ = _ := normalMomentPoly ha S p _
+
+/-- The actual two independent centered Gaussian integrals appearing after
+diagonalizing the quadratic form, evaluated at arbitrary interpolation s. -/
+theorem integratedPlanarCorrection {s : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1) :
+    normalMoment (2/(2+s)) (fun z => normalMoment (2/(2-s)) (fun w =>
+      ((2-s)*(z^4+6*z^2*w^2+w^4)/8+s*z^4)/24 -
+        (z-s*z*(z^2-w^2)/8)^2/2)) = correction s := by
+  let S := Finset.range 7
+  let p : ℕ → ℕ := fun k => match k with
+    | 0 => 3 | 1 | 2 => 2 | 3 | 4 | 5 => 1 | _ => 0
+  let q : ℕ → ℕ := fun k => match k with
+    | 1 | 4 => 1 | 3 | 6 => 2 | _ => 0
+  let c : ℕ → ℝ := fun k => match k with
+    | 0 | 3 => -s^2/128
+    | 1 => s^2/64
+    | 2 => 31*s/192+1/96
+    | 4 => 1/16-5*s/32
+    | 5 => -1/2
+    | _ => 1/96-s/192
+  have he (z w : ℝ) :
+      ((2-s)*(z^4+6*z^2*w^2+w^4)/8+s*z^4)/24 -
+        (z-s*z*(z^2-w^2)/8)^2/2 =
+      ∑ i ∈ S, (c i * z^(2*p i))*w^(2*q i) := by
+    norm_num [S,c,p,q,Finset.sum_range_succ]
+    ring
+  simp_rw [he]
+  rw [jointMoments (show 0 < 2/(2+s) by positivity)
+    (show 0 < 2/(2-s) by exact div_pos (by norm_num) (by linarith))]
+  rw [← gaussianMomentCorrection_eq hs hs']
+  unfold gaussianMomentCorrection
+  norm_num [S,c,p,q,Finset.sum_range_succ, Nat.doubleFactorial]
+  ring
+
+#print axioms integratedPlanarCorrection
+end MultinomialLinearMode.PoissonTail
+
+/-! ## FiveJumpInterior -/
+
+namespace MultinomialLinearMode.PoissonTail
+open Real
+open scoped BigOperators
+
+private def weight5 (s : ℝ) : Fin 5 → ℝ := ![1-s,1-s,1,1,s]
+private def argument5 (u v : ℝ) : Fin 5 → ℝ := ![u,v,-u,-v,u+v]
+
+noncomputable def realPhase (s h u v : ℝ) :=
+  h^2*((2-s)*(cos (u/h)-1+(cos (v/h)-1))+s*(cos ((u+v)/h)-1))
+noncomputable def imagPhase (s h u v : ℝ) :=
+  (u+v)/h + h^2*s*(sin ((u+v)/h)-sin (u/h)-sin (v/h))
+def quarticJump (s u v : ℝ) := (2-s)*(u^4+v^4)+s*(u+v)^4
+def cubicJump (s u v : ℝ) := 3*s*u*v*(u+v)
+noncomputable def firstPoly (s u v : ℝ) :=
+  quarticJump s u v /24 - (u+v-cubicJump s u v/6)^2/2
+noncomputable def poissonIntegrand (s h : ℝ) (x : ℝ×ℝ) :=
+  exp (realPhase s h x.1 x.2)*cos (imagPhase s h x.1 x.2)
+noncomputable def gaussComparison (s h : ℝ) (x : ℝ×ℝ) :=
+  exp (-(radius s x)^2/2)*(1+firstPoly s x.1 x.2/h^2)
+
+private theorem radiusSq {s : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1) (u v : ℝ) :
+    (radius s (u,v))^2 = jumpNormSq s u v :=
+  sq_sqrt ((sq_nonneg _).trans (jumpFormsSquared hs hs' u v).1)
+
+theorem innerFiveJump {s h : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1) (hh : 0 < h)
+    (x : ℝ×ℝ) (hin : radius s x ≤ h) :
+    |poissonIntegrand s h x - gaussComparison s h x| ≤
+      exp (-(11/24)*(radius s x)^2)*radialError (radius s x)/h^4 := by
+  obtain ⟨u,v⟩ := x
+  let r := radius s (u,v)
+  have hr : 0 ≤ r := sqrt_nonneg _
+  have hsq : r^2 = jumpNormSq s u v := radiusSq hs hs' u v
+  have hu : |u| ≤ r := by
+    apply (sq_le_sq₀ (abs_nonneg _) hr).mp
+    rw [sq_abs,hsq]
+    exact (jumpFormsSquared hs hs' u v).1
+  have hv : |v| ≤ r := by
+    apply (sq_le_sq₀ (abs_nonneg _) hr).mp
+    rw [sq_abs,hsq]
+    exact (jumpFormsSquared hs hs' u v).2.1
+  have hz : |u+v| ≤ r := by
+    apply (sq_le_sq₀ (abs_nonneg _) hr).mp
+    rw [sq_abs,hsq]
+    exact (jumpFormsSquared hs hs' u v).2.2
+  have hw (i : Fin 5) (_hi : i ∈ Finset.univ) : 0 ≤ weight5 s i := by fin_cases i <;> simp [weight5] <;> linarith
+  have hl (i : Fin 5) (_hi : i ∈ Finset.univ) : |argument5 u v i| ≤ r := by
+    fin_cases i <;> simp [argument5, hu,hv,hz]
+  have hsum : ∑ i ∈ Finset.univ, weight5 s i*(argument5 u v i)^2 = r^2 := by
+    simp [weight5,argument5,Fin.sum_univ_succ,hsq,jumpNormSq]
+    ring
+  let A := average (Finset.univ : Finset (Fin 5)) (fun i => h^2*weight5 s i) (fun i => argument5 u v i/h)
+  have hδ : A (fun y => cos y - 1 + y^2/2) = realPhase s h u v + r^2/2 := by
+    simp [A,average,weight5,argument5,Fin.sum_univ_succ,neg_div,cos_neg,realPhase,hsq,jumpNormSq]
+    field_simp
+    ring
+  have hψ : (u+v)/h + A (fun y => sin y-y) = imagPhase s h u v := by
+    simp [A,average,weight5,argument5,Fin.sum_univ_succ,neg_div,sin_neg,imagPhase]
+    field_simp
+    ring
+  have ha : A (fun y => y^4/24) = quarticJump s u v/(24*h^2) := by
+    simp [A,average,weight5,argument5,Fin.sum_univ_succ,quarticJump]
+    field_simp
+    ring
+  have hb : (u+v)/h - A (fun y => y^3/6) = (u+v-cubicJump s u v/6)/h := by
+    simp [A,average,weight5,argument5,Fin.sum_univ_succ,cubicJump]
+    field_simp
+    ring
+  have hraw := innerWalkExpansion Finset.univ (weight5 s) (argument5 u v) hh hr hin hz hw hl hsum
+  change |exp (A (fun y => cos y-1+y^2/2))*cos ((u+v)/h+A (fun y => sin y-y)) -
+    (1 + A (fun y => y^4/24) - ((u+v)/h-A (fun y => y^3/6))^2/2)| ≤ _ at hraw
+  rw [hδ,hψ,ha,hb] at hraw
+  let g := exp (-r^2/2)
+  have hmul := mul_le_mul_of_nonneg_left hraw (show 0 ≤ g from (exp_pos _).le)
+  have hx : ∀ t, g*exp (t+r^2/2) = exp t := by
+    intro t
+    dsimp [g]; rw [←exp_add]; congr 1; ring
+  have hy : g*exp (r^2/24) = exp (-(11/24)*r^2) := by
+    dsimp [g]; rw [←exp_add]; congr 1; ring
+  calc
+    _ = g * |exp (realPhase s h u v+r^2/2)*cos (imagPhase s h u v) -
+        (1+quarticJump s u v/(24*h^2)-((u+v-cubicJump s u v/6)/h)^2/2)| := by
+      have hg : |g| = g := abs_of_pos (exp_pos _)
+      conv_rhs => rw [←hg, ←abs_mul, mul_sub, ←mul_assoc, hx]
+      unfold poissonIntegrand gaussComparison firstPoly
+      dsimp only
+      congr 1
+      change _ = exp (realPhase s h u v) * cos (imagPhase s h u v) - g*_
+      dsimp [g,r]
+      field_simp
+      ring
+    _ ≤ _ := hmul
+    _ = _ := by
+      change g*(exp (r^2/24)/h^4*_) = exp (_)*radialError r/h^4
+      unfold radialError
+      have hp := radialPolynomial r
+      rw [hp, ←hy]
+      ring
+
+#print axioms innerFiveJump
+end MultinomialLinearMode.PoissonTail
+
+/-! ## LatticeInversion -/
+
+open MeasureTheory Real Set
+namespace BanicFourier
+noncomputable section
+def latticeChar1 (j : ℤ) (x : ℝ) : ℂ := Complex.exp ((j:ℂ)*Complex.I*x)
+def latticeChar (j : ℤ × ℤ) (x : ℝ × ℝ) : ℂ := latticeChar1 j.1 x.1 * latticeChar1 j.2 x.2
+def square : Set (ℝ × ℝ) := Icc (-Real.pi) Real.pi ×ˢ Icc (-Real.pi) Real.pi
+
+@[simp] theorem norm_latticeChar1 (j : ℤ) (x : ℝ) : ‖latticeChar1 j x‖=1 := by
+  simp [latticeChar1, Complex.norm_exp, Complex.mul_re, Complex.mul_im]
+@[simp] theorem norm_latticeChar (j : ℤ × ℤ) (x : ℝ × ℝ) : ‖latticeChar j x‖=1 := by
+  simp [latticeChar]
+
+theorem integral_latticeChar1 (j : ℤ) :
+    ∫ x in Icc (-Real.pi) Real.pi, latticeChar1 j x =
+      if j=0 then (2*Real.pi:ℂ) else 0 := by
+  rw [integral_Icc_eq_integral_Ioc,← intervalIntegral.integral_of_le (by linarith [Real.pi_pos])]
+  by_cases h : j=0
+  · subst j
+    simp [latticeChar1, intervalIntegral.integral_const]
+    ring
+  · rw [if_neg h]
+    unfold latticeChar1
+    rw [integral_exp_mul_complex (by exact mul_ne_zero (by exact_mod_cast h) Complex.I_ne_zero)]
+    have he : ((j:ℂ)*Complex.I)*(Real.pi:ℝ) =
+        (j:ℂ)*(2*(Real.pi:ℂ)*Complex.I) + ((j:ℂ)*Complex.I)*((-Real.pi:ℝ):ℂ) := by push_cast; ring
+    rw [he,Complex.exp_add,Complex.exp_int_mul_two_pi_mul_I]; simp
+
+theorem integral_latticeChar (j : ℤ × ℤ) :
+    ∫ x in square, latticeChar j x =
+      if j=0 then ((2*Real.pi:ℂ)^2) else 0 := by
+  rw [square,Measure.volume_eq_prod]
+  unfold latticeChar
+  rw [setIntegral_prod_mul, integral_latticeChar1, integral_latticeChar1]
+  cases j with
+  | mk a b =>
+    by_cases h : a=0 <;> by_cases g : b=0 <;> simp [h,g,Prod.ext_iff,pow_two]
+
+theorem latticeChar_sub (z a : ℤ × ℤ) (p : ℝ × ℝ) :
+    latticeChar (-a) p * latticeChar z p = latticeChar (z-a) p := by
+  unfold latticeChar latticeChar1
+  rcases z with ⟨z₁,z₂⟩
+  rcases a with ⟨a₁,a₂⟩
+  simp only [Prod.fst_neg,Prod.snd_neg,Prod.fst_sub,Prod.snd_sub,Int.cast_neg,Int.cast_sub]
+  repeat rw [← Complex.exp_add]
+  congr 1
+  ring
+
+def latticeTransform (μ : Measure (ℤ × ℤ)) (p : ℝ × ℝ) : ℂ :=
+  ∫ z, latticeChar z p ∂μ
+
+theorem lattice_fourier_inversion (μ : Measure (ℤ × ℤ)) [IsFiniteMeasure μ] (a : ℤ × ℤ) :
+    ∫ p in square, latticeChar (-a) p*latticeTransform μ p =
+      ((μ {a}).toReal : ℂ)*(2*Real.pi)^2 := by
+  let ν := (volume : Measure (ℝ × ℝ)).restrict square
+  have hB : IsCompact square := isCompact_Icc.prod isCompact_Icc
+  let : IsFiniteMeasure ν := ⟨by
+    dsimp [ν]; rw [Measure.restrict_apply_univ]; exact hB.measure_lt_top⟩
+  let F := fun (p : ℝ × ℝ) (z : ℤ × ℤ) => latticeChar (z-a) p
+  have hco : Continuous (Function.uncurry F) := by
+    have hz (i : ℤ × ℤ → ℂ) : Continuous (fun p : (ℝ×ℝ) × (ℤ×ℤ) => i p.2) :=
+      (continuous_of_discreteTopology (f:=i)).comp continuous_snd
+    dsimp [Function.uncurry,F,latticeChar,latticeChar1]
+    fun_prop (disch := exact hz _)
+  have hi : Integrable (Function.uncurry F) (ν.prod μ) := by
+    apply (integrable_const (1:ℝ)).mono' hco.aestronglyMeasurable
+    exact Filter.Eventually.of_forall (fun _ => (norm_latticeChar ..).le)
+  calc
+    _ = ∫ p, ∫ z, F p z ∂μ ∂ν := by
+      apply integral_congr_ae
+      filter_upwards with p
+      unfold latticeTransform
+      rw [← integral_const_mul]
+      apply integral_congr_ae
+      exact Filter.Eventually.of_forall (fun z => latticeChar_sub z a p)
+    _ = ∫ z, ∫ p, F p z ∂ν ∂μ := integral_integral_swap hi
+    _ = ∫ z, ({a}:Set (ℤ × ℤ)).indicator (fun _ => (2*(Real.pi:ℂ))^2) z ∂μ := by
+      apply integral_congr_ae
+      filter_upwards with z
+      dsimp only [F,ν]
+      rw [integral_latticeChar]
+      by_cases h : z=a <;> simp [h,Set.indicator,sub_eq_zero]
+    _ = _ := by
+      rw [integral_indicator (measurableSet_singleton a),setIntegral_const]
+      simp [Measure.real,Complex.real_smul]
+#print axioms lattice_fourier_inversion
+end
+end BanicFourier
+
+/-! ## LatticeWalk -/
+
+namespace BanicFourier
+open MeasureTheory Set OMA.MultinomialSharedSteps
+open scoped BigOperators
+noncomputable section
+def walkSymbol {ι : Type*} [Fintype ι] (w : ι → ℝ) (δ : ι → ℤ × ℤ) (p : ℝ × ℝ) : ℂ :=
+  ∑ i, (w i : ℂ)*latticeChar (δ i) p
+
+theorem continuous_latticeChar (j : ℤ × ℤ) : Continuous (latticeChar j) := by
+  unfold latticeChar latticeChar1; fun_prop
+
+theorem continuous_walkSymbol {ι : Type*} [Fintype ι] (w : ι → ℝ) (δ : ι → ℤ × ℤ) :
+    Continuous (walkSymbol w δ) := by
+  unfold walkSymbol
+  exact continuous_finsetSum _ (fun i _ => continuous_const.mul (continuous_latticeChar _))
+
+theorem latticeChar_add (x y : ℤ × ℤ) (p : ℝ × ℝ) :
+    latticeChar x p * latticeChar y p = latticeChar (x+y) p := by
+  simpa [sub_neg_eq_add, add_comm] using latticeChar_sub y (-x) p
+
+theorem walk_integral_law {ι : Type*} [Fintype ι] (a b : ι → ℝ) (δ : ι → ℤ × ℤ)
+    (s : ℝ) (j x : ℤ × ℤ) (m : ℕ) :
+    ∫ p in square, latticeChar (x-j) p * (walkSymbol (fun i => a i+s*b i) δ p)^m =
+      (2*Real.pi:ℂ)^2*(walk a b δ (fun v => if v=j then 1 else 0) s m x : ℝ) := by
+  classical
+  let w := fun i => a i+s*b i
+  let ψ := walkSymbol w δ
+  let K : ℂ := (2*Real.pi:ℂ)^2
+  have hB : IsCompact square := isCompact_Icc.prod isCompact_Icc
+  induction m generalizing x with
+  | zero =>
+    simp only [pow_zero,mul_one,walk]
+    rw [integral_latticeChar]
+    by_cases h : x=j <;> simp [h,sub_eq_zero]
+  | succ m ih =>
+    have point (p : ℝ×ℝ) :
+        latticeChar (x-j) p*(ψ p)^(m+1) =
+        ∑ i, (w i:ℂ)*(latticeChar (x+δ i-j) p*(ψ p)^m) := by
+      rw [pow_succ]
+      change _*(_*(∑ i, (w i:ℂ)*latticeChar (δ i) p)) = _
+      rw [Finset.mul_sum,Finset.mul_sum]
+      apply Finset.sum_congr rfl
+      intro i _
+      have hh : x+δ i-j = (x-j)+δ i := by abel
+      rw [hh,← latticeChar_add]; ring
+    change (∫ p in square, latticeChar (x-j) p*(ψ p)^(m+1)) = _
+    simp_rw [point]
+    rw [integral_finsetSum]
+    · simp_rw [integral_const_mul]
+      change (∑ i, (w i:ℂ)*(∫ p in square, latticeChar (x+δ i-j) p*(walkSymbol _ δ p)^m)) = _
+      simp only [walk,step,Complex.ofReal_sum,Complex.ofReal_mul,Finset.mul_sum]
+      apply Finset.sum_congr rfl
+      intro i _
+      rw [ih (x+δ i)]
+      dsimp [w]; ring
+    · intro i _
+      have h : Continuous (fun p => (w i:ℂ)*(latticeChar (x+δ i-j) p*(ψ p)^m)) :=
+        continuous_const.mul ((continuous_latticeChar _).mul ((continuous_walkSymbol _ _).pow m))
+      exact h.continuousOn.integrableOn_compact hB
+
+theorem interpolated_symbol (p s u v : ℝ) :
+    walkSymbol (fun i => disjoint p i+s*slope p i) jump (u,v) =
+      1+(p:ℂ)*fiveJumpSymbol s u v := by
+  change (∑ i : Fin 6, (((disjoint p i+s*slope p i):ℝ):ℂ)*latticeChar (jump i) (u,v)) =
+    1+(p:ℂ)*∑ i : Fin 5, ((![1-s,1-s,1,1,s] i : ℝ):ℂ)*
+      (Complex.exp (((![u,v,-u,-v,u+v] i : ℝ):ℂ)*Complex.I)-1)
+  simp [Fin.sum_univ_succ, disjoint,OMA.MultinomialSharedSteps.slope,jump,latticeChar,latticeChar1,
+    add_mul,Complex.exp_add,mul_comm Complex.I,Complex.exp_neg]
+  ring
+#print axioms walk_integral_law
+#print axioms interpolated_symbol
+end
+end BanicFourier
+
+/-! ## PoissonFourierLaw -/
+
+namespace BanicFourier
+open MeasureTheory ProbabilityTheory Set OMA.MultinomialSharedSteps OMA.PoissonEdgeMix
+open scoped NNReal BigOperators
+noncomputable section
+
+theorem poisson_complex_hasSum (r : ℝ≥0) (z : ℂ) :
+    HasSum (fun m : ℕ => (μ r m : ℂ)*z^m) (Complex.exp ((r:ℂ)*(z-1))) := by
+  have h : HasSum (fun m : ℕ => ((r:ℂ)*z)^m/(m.factorial:ℂ)) (Complex.exp ((r:ℂ)*z)) := by
+    rw [Complex.exp_eq_exp_ℂ]; exact NormedSpace.expSeries_div_hasSum_exp _
+  have h' := h.mul_left (Complex.exp (-(r:ℂ)))
+  rw [←Complex.exp_add,show -(r:ℂ)+(r:ℂ)*z=(r:ℂ)*(z-1) by ring] at h'
+  have he (m : ℕ) : (μ r m:ℂ)*z^m = Complex.exp (-(r:ℂ))*(((r:ℂ)*z)^m/(m.factorial:ℂ)) := by
+    rw [μ, poissonMeasure_real_singleton]
+    push_cast
+    rw [mul_pow]
+    ring
+  simpa only [he] using h'
+
+theorem norm_walkSymbol_le_one {s : ℝ} (hs : s ∈ Icc 0 1) (p : ℝ × ℝ) :
+    ‖walkSymbol (wt s) jump p‖ ≤ 1 := by
+  unfold walkSymbol
+  calc
+    _ ≤ ∑ i : Fin 6, ‖(wt s i:ℂ)*latticeChar (jump i) p‖ := norm_sum_le _ _
+    _ = 1 := by
+      simpa only [norm_mul,norm_latticeChar,mul_one,Complex.norm_real,Real.norm_eq_abs,
+        abs_of_nonneg (wt_nonneg hs _)] using wt_mass s
+
+def atom (j v : ℤ × ℤ) : ℝ := if v=j then 1 else 0
+
+def poissonWalkAtom (r : ℝ≥0) (s : ℝ) (j : ℤ×ℤ) : ℝ :=
+  ∑' m, μ r m * avg s m (atom j)
+
+theorem poisson_atom_summable (r : ℝ≥0) {s : ℝ} (hs : s ∈ Icc 0 1) (j : ℤ × ℤ) :
+    Summable (fun m => μ r m * avg s m (atom j)) := by
+  have ha (m : ℕ) : 0 ≤ avg s m (atom j) ∧ avg s m (atom j) ≤ 1 :=
+    walk_unit_range hs m _ (by intro v; unfold atom; split <;> norm_num) _
+  apply Summable.of_nonneg_of_le _ _ (mass_hasSum r).summable
+  · intro m; exact mul_nonneg (mass_zero_le r m) (ha m).1
+  · intro m; exact mul_le_of_le_one_right (mass_zero_le r m) (ha m).2
+
+theorem poisson_walk_inversion_atom (r : ℝ≥0) {s : ℝ} (hs : s ∈ Icc 0 1) (j : ℤ×ℤ) :
+    ∫ p in square, latticeChar (-j) p *
+        Complex.exp (((r:ℂ)/4)*fiveJumpSymbol s p.1 p.2) =
+      (2*Real.pi:ℂ)^2 * (poissonWalkAtom r s j : ℂ) := by
+  let ν := (volume : Measure (ℝ × ℝ)).restrict square
+  have hB : IsCompact square := isCompact_Icc.prod isCompact_Icc
+  let : IsFiniteMeasure ν := ⟨by
+    dsimp [ν]; rw [Measure.restrict_apply_univ]; exact hB.measure_lt_top⟩
+  let χ := latticeChar (-j)
+  let ψ := walkSymbol (wt s) jump
+  let F := fun (m : ℕ) (p : ℝ×ℝ) => (μ r m:ℂ)*(χ p*(ψ p)^m)
+  let f := fun (p : ℝ×ℝ) => χ p*Complex.exp ((r:ℂ)*(ψ p-1))
+  have bound (m : ℕ) (p : ℝ×ℝ) : ‖F m p‖ ≤ μ r m := by
+    simp only [F,χ,norm_mul, Complex.norm_real,Real.norm_eq_abs, abs_of_nonneg (mass_zero_le r m),
+      norm_latticeChar,one_mul,norm_pow]
+    exact mul_le_of_le_one_right (mass_zero_le r m)
+      (pow_le_one₀ (norm_nonneg _) (norm_walkSymbol_le_one hs p))
+  have h := hasSum_integral_of_dominated_convergence
+    (μ:=ν) (F:=F) (f:=f) (fun m _ => μ r m)
+    (fun m => (continuous_const.mul ((continuous_latticeChar _).mul
+      ((continuous_walkSymbol _ _).pow m))).aestronglyMeasurable)
+    (fun m => ae_of_all _ (bound m))
+    (ae_of_all _ (fun _ => (mass_hasSum r).summable))
+    (by simpa only [(mass_hasSum r).tsum_eq] using (integrable_const (μ:=ν) (1:ℝ)))
+    (ae_of_all _ (fun p => by simpa only [F,f,mul_left_comm] using
+      (poisson_complex_hasSum r (ψ p)).mul_left (χ p)))
+  have hi (m : ℕ) : (∫ p, F m p ∂ν) =
+      (2*Real.pi:ℂ)^2*(((μ r m*avg s m (atom j)):ℝ):ℂ) := by
+    change (∫ p in square, (μ r m:ℂ)*(χ p*(ψ p)^m)) = _
+    rw [integral_const_mul]
+    have hwalk := walk_integral_law (disjoint (1/4)) (OMA.MultinomialSharedSteps.slope (1/4))
+      jump s j 0 m
+    rw [zero_sub] at hwalk
+    change (μ r m:ℂ)*(∫ p in square, latticeChar (-j) p *
+          (walkSymbol (fun i => disjoint (1/4) i + s*OMA.MultinomialSharedSteps.slope (1/4) i) jump p)^m) = _
+    rw [hwalk]
+    push_cast
+    unfold avg atom
+    rw [show (0:ℤ×ℤ) = (0,0) from rfl]
+    ring
+  simp_rw [hi] at h
+  have hpo : HasSum (fun m : ℕ => (((μ r m*avg s m (atom j)):ℝ):ℂ)) (poissonWalkAtom r s j:ℂ) :=
+    Complex.hasSum_ofReal.mpr (poisson_atom_summable r hs j).hasSum
+  have hh := h.unique (hpo.mul_left ((2*Real.pi:ℂ)^2))
+  convert hh using 2
+  funext p
+  dsimp [f,ψ,χ,wt]
+  rw [show walkSymbol (wt s) jump p = 1+((1/4:ℝ):ℂ)*fiveJumpSymbol s p.1 p.2 from interpolated_symbol _ _ _ _]
+  push_cast
+  congr 2 <;> ring
+
+theorem poisson_walk_inversion (r : ℝ≥0) {s : ℝ} (hs : s ∈ Icc 0 1) (j : ℤ) :
+    ∫ p in square, latticeChar (-(j,j)) p *
+        Complex.exp (((r:ℂ)/4)*fiveJumpSymbol s p.1 p.2) =
+      (2*Real.pi:ℂ)^2 * (poissonHit r s j : ℂ) := by
+  have he : atom (j,j) = hit j := by funext v; simp [atom, hit,Prod.ext_iff]
+  simpa only [poissonWalkAtom,poissonHit,he] using poisson_walk_inversion_atom r hs (j,j)
+
+#print axioms poisson_walk_inversion_atom
+#print axioms poisson_walk_inversion
+end
+end BanicFourier
+
+/-! ## LocalMassTransfer -/
+
+namespace BanicFourier
+open MeasureTheory ProbabilityTheory Set OMA.MultinomialSharedSteps OMA.PoissonEdgeMix
+open scoped NNReal BigOperators
+noncomputable section
+
+theorem continuous_fiveJumpSymbol (s : ℝ) :
+    Continuous (fun p : ℝ×ℝ => fiveJumpSymbol s p.1 p.2) := by
+  have h := (continuous_walkSymbol
+    (fun i => disjoint 1 i + s * OMA.MultinomialSharedSteps.slope 1 i) jump).sub
+    (continuous_const (y := (1:ℂ)))
+  convert h using 1
+  funext p
+  have hh := interpolated_symbol 1 s p.1 p.2
+  simp at hh
+  change _ = walkSymbol _ _ p - 1
+  rw [show walkSymbol (fun i => disjoint 1 i + s * OMA.MultinomialSharedSteps.slope 1 i) jump p =
+      1+fiveJumpSymbol s p.1 p.2 from hh]
+  ring
+
+theorem finite_walk_inversion (n : ℕ) (m : ℕ) (s : ℝ) (j : ℤ) :
+    ∫ p in square, latticeChar (-(j,j)) p *
+        (1+fiveJumpSymbol s p.1 p.2 / (n:ℂ))^m =
+      (2*Real.pi:ℂ)^2 * (walk (disjoint (1/(n:ℝ)))
+        (OMA.MultinomialSharedSteps.slope (1/(n:ℝ))) jump (hit j) s m (0,0) : ℝ) := by
+  have h := walk_integral_law (disjoint (1/(n:ℝ)))
+    (OMA.MultinomialSharedSteps.slope (1/(n:ℝ))) jump s (j,j) 0 m
+  have hk : (fun v : ℤ × ℤ => if v=(j,j) then (1:ℝ) else 0) = hit j := by
+    funext v; simp [hit,Prod.ext_iff]
+  rw [hk,zero_sub,show (0:ℤ×ℤ)=(0,0) from rfl] at h
+  convert h using 2
+  funext p
+  have hh := interpolated_symbol (1/(n:ℝ)) s p.1 p.2
+  change _ = _ * (walkSymbol _ _ (p.1,p.2))^m
+  rw [hh]
+  push_cast
+  rw [div_eq_inv_mul,one_div]
+
+def localErrorConstant : ℝ :=
+  let a : ℝ := 1/(4*Real.pi^2)
+  ((162/a^2+36/a)*Real.pi/a)/(2*Real.pi)^2
+
+def poissonizedIntensity (N n : ℕ) : ℝ≥0 :=
+  4*((N:ℝ≥0)/n)
+
+/-- A single estimate for the finite and compound-Poisson local masses, uniform in the
+interpolating correlation s, the two deleted draws k, and the diagonal lattice target j. -/
+theorem actual_local_mass_compare {N n k : ℕ} (hN : 6 ≤ N) (hn : 16 ≤ n)
+    (hk : k ≤ 2) {s : ℝ} (hs : s ∈ Icc 0 1) (j : ℤ) :
+    |walk (disjoint (1/(n:ℝ))) (OMA.MultinomialSharedSteps.slope (1/(n:ℝ)))
+      jump (hit j) s (N-k) (0,0) - poissonHit (poissonizedIntensity N n) s j| ≤
+      localErrorConstant / ((N:ℝ)*((N:ℝ)/n)) := by
+  let χ := latticeChar (-(j,j))
+  let z := fun p : ℝ×ℝ => fiveJumpSymbol s p.1 p.2 / (n:ℂ)
+  let F := fun p : ℝ×ℝ => χ p*((1+z p)^(N-k))
+  let G := fun p : ℝ×ℝ => χ p*Complex.exp ((N:ℂ)*z p)
+  let K := (2*Real.pi:ℂ)^2
+  let P := walk (disjoint (1/(n:ℝ))) (OMA.MultinomialSharedSteps.slope (1/(n:ℝ))) jump (hit j) s (N-k) (0,0)
+  let Q := poissonHit (poissonizedIntensity N n) s j
+  let a : ℝ := 1/(4*Real.pi^2)
+  have hF : (∫ p in square, F p) = K*(P:ℂ) := finite_walk_inversion n (N-k) s j
+  have hG : (∫ p in square, G p) = K*(Q:ℂ) := by
+    convert poisson_walk_inversion (poissonizedIntensity N n) hs j using 2
+    funext p
+    change χ p * Complex.exp ((N:ℂ)*z p) = χ p * Complex.exp _
+    dsimp [z,poissonizedIntensity]
+    push_cast
+    congr 2 <;> ring
+  have hB : IsCompact square := isCompact_Icc.prod isCompact_Icc
+  have cz : Continuous z := (continuous_fiveJumpSymbol s).div_const _
+  have cF : Continuous F := (continuous_latticeChar _).mul ((continuous_const.add cz).pow _)
+  have cG : Continuous G := (continuous_latticeChar _).mul
+    (Complex.continuous_exp.comp (continuous_const.mul cz))
+  have h := fiveJump_integrated_compare hN hn hk s hs.1 hs.2 χ (fun p => (norm_latticeChar _ p).le)
+  change ‖∫ p in square, χ p * ((1+z p)^(N-k)-Complex.exp ((N:ℂ)*z p))‖ ≤
+    ((162/a^2+36/a)*Real.pi/a)/((N:ℝ)*((N:ℝ)/n)) at h
+  have hd (p : ℝ×ℝ) : χ p*((1+z p)^(N-k)-Complex.exp ((N:ℂ)*z p)) = F p-G p := mul_sub _ _ _
+  simp_rw [hd] at h
+  rw [integral_sub (cF.continuousOn.integrableOn_compact hB)
+      (cG.continuousOn.integrableOn_compact hB),hF,hG,←mul_sub, norm_mul,
+      show (P:ℂ)-(Q:ℂ) = ((P-Q:ℝ):ℂ) from (Complex.ofReal_sub _ _).symm,
+      Complex.norm_real,Real.norm_eq_abs] at h
+  have hkpos : 0 < (2*Real.pi)^2 := sq_pos_of_pos (by positivity)
+  have nk : ‖K‖ = (2*Real.pi)^2 := by
+    dsimp [K]; rw [norm_pow,norm_mul,Complex.norm_real,Real.norm_eq_abs,abs_of_pos Real.pi_pos]
+    norm_num
+  rw [nk] at h
+  change |P-Q| ≤ _
+  dsimp [localErrorConstant]
+  subst a
+  rw [div_div, mul_comm ((2*Real.pi)^2), ← div_div]
+  exact (le_div_iff₀ hkpos).2 (by simpa [mul_comm] using h)
+#print axioms actual_local_mass_compare
+end
+end BanicFourier
+
+/-! ## OccupancyProfileBound -/
+
+namespace OMA.OccupancyProfileBound
+
+open ProbabilityTheory MeasureTheory
+open scoped NNReal
+
+/-- Splits the variance against the real Poisson law at a cutoff. Inputs
+are certified upper bounds for the mass and absolute centered deviation on
+the retained counts, and a certified upper bound for the omitted tail. -/
+theorem poisson_variance_cell (t : ℝ≥0) (g : ℕ → ℝ) (c : ℝ)
+    (P D : ℕ → ℝ) (K : ℕ) (tail : ℝ)
+    (hmass : ∀ n ∈ Finset.range K, (poissonMeasure t).real {n} ≤ P n)
+    (hdev : ∀ n ∈ Finset.range K, |g n - c| ≤ D n)
+    (hsum : Summable (fun n : ℕ => (poissonMeasure t).real {n} * (g n-c)^2))
+    (htail : ∑' j : ℕ, (poissonMeasure t).real {j+K} * (g (j+K)-c)^2 ≤ tail) :
+    variance g (poissonMeasure t) ≤ (∑ n ∈ Finset.range K, P n * (D n)^2) + tail := by
+  have v := variance_le_expectation_sq (μ := poissonMeasure t)
+    (X := fun n => g n - c) (Measurable.aestronglyMeasurable .of_discrete)
+  rw [variance_sub_const (Measurable.aestronglyMeasurable .of_discrete)] at v
+  rw [integral_poissonMeasure] at v
+  simp only [Pi.pow_apply, smul_eq_mul, ← poissonMeasure_real_singleton] at v
+  rw [← hsum.sum_add_tsum_nat_add K] at v
+  refine v.trans (add_le_add (Finset.sum_le_sum fun n hn => ?_) htail)
+  apply mul_le_mul (hmass n hn) _ (sq_nonneg _) ((measureReal_nonneg).trans (hmass n hn))
+  nlinarith [sq_abs (g n-c),
+    mul_nonneg (sub_nonneg.mpr (hdev n hn)) (add_nonneg ((abs_nonneg _).trans (hdev n hn)) (abs_nonneg (g n-c)))]
+
+/-- Rounding-safe scalar normalization at positive endpoints. -/
+theorem profile_upper {l r t m m₀ a a₀ V W : ℝ} (hl : 0 < l) (hl' : l ≤ t)
+    (hr : t ≤ r) (hm : 0 ≤ m₀) (hm' : m₀ ≤ m) (ha : 0 ≤ a₀) (ha' : a₀ ≤ a)
+    (hV : 0 ≤ V) (hW : V ≤ W) :
+    2-m^2/t-4*a^2+2*V/t ≤ 2-m₀^2/r-4*a₀^2+2*W/l := by
+  have ht := hl.trans_le hl'
+  have hr0 := ht.trans_le hr
+  have h1 : m₀^2/r ≤ m^2/t :=
+    (div_le_div_of_nonneg_left (sq_nonneg _) ht hr).trans
+      (div_le_div_of_nonneg_right (pow_le_pow_left₀ hm hm' 2) ht.le)
+  have h2 : V/t ≤ W/l :=
+    (div_le_div_of_nonneg_left hV hl hl').trans (div_le_div_of_nonneg_right hW hl.le)
+  have h3 := pow_le_pow_left₀ ha ha' 2
+  simp only [mul_div_assoc] at *
+  linarith
+
+#print axioms poisson_variance_cell
+#print axioms profile_upper
+
+end OMA.OccupancyProfileBound
+
+/-! ## CertificateMoments -/
+
+namespace MultinomialLocalization.IntervalArithmetic
+
+def sumBounds (b : ℕ → Bounds) (n : ℕ) : Bounds :=
+  ⟨∑ k ∈ Finset.range n, (b k).lo, ∑ k ∈ Finset.range n, (b k).hi⟩
+
+theorem sumBounds_sound {b : ℕ → Bounds} {u : ℤ} {f : ℕ → ℝ}
+    (n : ℕ) (h : ∀ k, encloses (b k) u (f k)) :
+    encloses (sumBounds b n) u (∑ k ∈ Finset.range n, f k) := by
+  unfold encloses sumBounds
+  dsimp only
+  push_cast
+  rw [Finset.mul_sum]
+  exact ⟨Finset.sum_le_sum fun k _ => (h k).1, Finset.sum_le_sum fun k _ => (h k).2⟩
+
+/-- Interval evaluation of g(k,t)=(k-t)(2CDF(k)-1)+2t p(k), with t=z/q. -/
+def gBounds (k z q : ℕ) (u : ℤ) (cdf mass : Bounds) : Bounds :=
+  let w : ℤ := (k : ℤ)*q-z
+  let v := w*(2*cdf.lo-u)
+  let v' := w*(2*cdf.hi-u)
+  ⟨(min v v'+2*z*mass.lo)/q, roundUp (max v v'+2*z*mass.hi) q⟩
+
+theorem gBounds_sound {k z q : ℕ} {u : ℤ} {cdf mass : Bounds} {F p : ℝ}
+    (hq : 0 < q) (hF : encloses cdf u F) (hp : encloses mass u p) :
+    encloses (gBounds k z q u cdf mass) u
+      (((k:ℝ)-z/q)*(2*F-1) + 2*(z:ℝ)/q*p) := by
+  let w : ℤ := (k:ℤ)*q-z
+  let a : ℤ := w*(2*cdf.lo-u)
+  let b : ℤ := w*(2*cdf.hi-u)
+  have hq' : 0 < (q:ℝ) := by exact_mod_cast hq
+  have hqz : (0:ℤ) < q := by exact_mod_cast hq
+  have hz : (0:ℝ) ≤ 2*z := by positivity
+  obtain ⟨fl,fu⟩ := hF
+  obtain ⟨pl,pu⟩ := hp
+  have hl : (2*cdf.lo-u : ℤ) ≤ (2*u*F-u : ℝ) := by push_cast; linarith
+  have hr : (2*u*F-u : ℝ) ≤ (2*cdf.hi-u : ℤ) := by push_cast; linarith
+  push_cast at hl hr
+  have hh : (min a b:ℤ) ≤ (w:ℝ)*(2*u*F-u) ∧
+      (w:ℝ)*(2*u*F-u) ≤ (max a b:ℤ) := by
+    dsimp [a,b]
+    push_cast
+    rcases le_or_gt (0:ℝ) w with h | h
+    · exact ⟨(min_le_left _ _).trans (mul_le_mul_of_nonneg_left hl h),
+        (mul_le_mul_of_nonneg_left hr h).trans (le_max_right _ _)⟩
+    · exact ⟨(min_le_right _ _).trans (mul_le_mul_of_nonpos_left hr h.le),
+        (mul_le_mul_of_nonpos_left hl h.le).trans (le_max_left _ _)⟩
+  have zlo := mul_le_mul_of_nonneg_left pl hz
+  have zhi := mul_le_mul_of_nonneg_left pu hz
+  have hval : (u:ℝ)*(((k:ℝ)-z/q)*(2*F-1) + 2*(z:ℝ)/q*p) =
+      ((w:ℝ)*(2*u*F-u)+2*(z:ℝ)*(u*p))/q := by
+    dsimp [w]
+    push_cast
+    field_simp
+    <;> ring
+  change ((_ / (q:ℤ) : ℤ) : ℝ) ≤ _ ∧ _ ≤ ((roundUp _ (q:ℤ)):ℝ)
+  rw [hval]
+  refine ⟨(le_div_iff₀ hq').2 ?_, (div_le_iff₀ hq').2 ?_⟩
+  · have h := floor_product (min a b+2*z*mass.lo) hqz
+    push_cast only [Int.cast_add,Int.cast_mul,Int.cast_ofNat,Int.cast_natCast] at h
+    exact h.trans (add_le_add hh.1 zlo)
+  · have h := ceil_product (max a b+2*z*mass.hi) hqz
+    push_cast only [Int.cast_add,Int.cast_mul,Int.cast_ofNat,Int.cast_natCast] at h
+    exact (add_le_add hh.2 zhi).trans h
+
+#print axioms gBounds_sound
+end MultinomialLocalization.IntervalArithmetic
+
+/-! ## CertificateEngine -/
+
+namespace MultinomialLocalization.IntervalArithmetic
+
+def grid : ℕ := 2^30
+def unit : ℤ := 2^1200
+
+structure Endpoint where
+  highMass : Array ℤ
+  centeredMeanLower : ℤ
+  tieLower : ℤ
+  absoluteMoment : Array Bounds
+
+/-- Compute the endpoint data with exact integer arithmetic. -/
+def endpoint (z : ℕ) : Endpoint := Id.run do
+  let kmax := if z ≤ 16*grid then 64 else 2*((z+grid-1)/grid)+16
+  let seed := expBounds unit z grid
+  let mut low := seed.lo
+  let mut high := seed.hi
+  let mut masses := #[high]
+  let mut moments : Array Bounds := #[]
+  let mut cdfLo := 0
+  let mut cdfHi := 0
+  let mut same := 0
+  let mut one := 0
+  for k in [0:kmax+1] do
+    cdfLo := cdfLo + low
+    cdfHi := cdfHi + high
+    let w : ℤ := k*grid - (z:ℤ)
+    let a := (2*cdfLo-unit)*w
+    let b := (2*cdfHi-unit)*w
+    moments := moments.push ⟨(min a b + 2*z*low)/grid,roundUp (max a b + 2*z*high) grid⟩
+    let next := scaleRound ⟨low,high⟩ z ((k+1)*grid)
+    same := same + low^2
+    one := one + low*next.lo
+    low := next.lo
+    high := next.hi
+    masses := masses.push high
+  same := (same+low^2)/unit
+  one := one/unit
+  return ⟨masses,2*z*(same+one)/grid,same,moments⟩
+
+/-- Upper endpoint for the score on one interval, in units of 2^(-1200). -/
+def profileCeiling (l r : ℕ) (left right : Endpoint) : ℤ := Id.run do
+  let width := roundUp ((r-l:ℕ)*unit) grid
+  let center := left.centeredMeanLower
+  let mut total := 0
+  for k in [0:left.absoluteMoment.size] do
+    let g := left.absoluteMoment[k]?.getD ⟨0,0⟩
+    let x := max (g.lo-center).natAbs (g.hi-center).natAbs + (width:ℤ)
+    let mass := max (left.highMass[k]?.getD 0) (right.highMass[k]?.getD 0)
+    total := total + mass*x^2
+  let j := left.absoluteMoment.size
+  if !(2*r*(j+1)^2 ≤ grid*(j+1)*j^2) then return 2*unit
+  let deviation := (j:ℤ)*unit + roundUp (r*unit) grid + center
+  total := total + 2*(right.highMass[j]?.getD 0)*deviation^2
+  return 2*unit - (center^2*grid)/(r*unit) - (4*right.tieLower^2)/unit
+      + roundUp (2*total*grid) (l*unit^2)
+
+def threshold : ℤ := 105226*unit/100000
+
+def checkSmall : ℕ → ℕ → ℕ → Endpoint → Endpoint → Option (ℕ × ℤ)
+  | 0,_,_,_,_ => none
+  | fuel+1,l,r,a,b =>
+    let u := profileCeiling l r a b
+    if u < threshold then some (1,u) else
+    let m := (l+r)/2
+    if m=l then none else do
+      let c := endpoint m
+      let (n,x) ← checkSmall fuel l m a c
+      let (k,y) ← checkSmall fuel m r c b
+      return (n+k,max x y)
+
+def certify (stop : ℕ := 400) : Option (ℕ × ℤ) := do
+  let mut count := 0
+  let mut upper := 0
+  for i in [0:min stop 16] do
+    let l := max (grid/64) (i*grid)
+    let r := (i+1)*grid
+    let (n,u) ← checkSmall 30 l r (endpoint l) (endpoint r)
+    count := count+n
+    upper := max upper u
+  let e := endpoint (16*grid)
+  let mut previous := profileCeiling (16*grid) (16*grid) e e
+  for j in [257:16*stop+1] do
+    let l := j*grid/16
+    let a := endpoint l
+    let here := profileCeiling l l a a
+    let bound := max previous here + roundUp (158*unit*16) (2048*(j-1):ℕ)
+    if threshold ≤ bound then return ← none
+    count := count+1
+    upper := max upper bound
+    previous := here
+  return (count,roundUp (upper*10^9) unit)
+
+end MultinomialLocalization.IntervalArithmetic
+
+/-! ## PoissonJumpLaw -/
+
+namespace OMA.PoissonJumpLaw
+
+open MeasureTheory ProbabilityTheory BanicFourier
+open scoped NNReal BigOperators
+
+noncomputable def markedLaw {ι : Type*} [Fintype ι] (rate : ι → ℝ≥0) (J : ι → ℤ × ℤ) :
+    Measure (ℤ × ℤ) :=
+  (Measure.pi (fun i => poissonMeasure (rate i))).map (fun v : ι → ℕ => ∑ i, v i • J i)
+
+instance {ι : Type*} [Fintype ι] (rate : ι → ℝ≥0) (J : ι → ℤ × ℤ) :
+    IsProbabilityMeasure (markedLaw rate J) :=
+  Measure.isProbabilityMeasure_map (by exact Measurable.of_discrete.aemeasurable)
+
+theorem latticeChar_nsmul (k : ℕ) (z : ℤ × ℤ) (p : ℝ × ℝ) :
+    latticeChar (k • z) p = (latticeChar z p)^k := by
+  induction k with
+  | zero => simp [latticeChar,latticeChar1]
+  | succ k ih => rw [succ_nsmul, ←latticeChar_add, ih, pow_succ]
+
+theorem latticeChar_sum {ι : Type*} (s : Finset ι) (z : ι → ℤ × ℤ) (p : ℝ × ℝ) :
+    latticeChar (∑ i ∈ s, z i) p = ∏ i ∈ s,latticeChar (z i) p := by
+  classical
+  induction s using Finset.induction_on with
+  | empty => simp [latticeChar,latticeChar1]
+  | insert i s hi ih => simp only [Finset.sum_insert hi,Finset.prod_insert hi,←latticeChar_add,ih]
+
+theorem poisson_pow_integral (u : ℝ≥0) (z : ℂ) :
+    (∫ n : ℕ, z^n ∂poissonMeasure u) = Complex.exp ((u:ℂ)*(z-1)) := by
+  rw [integral_poissonMeasure]
+  calc
+    _ = ∑' n : ℕ, (Real.exp (-(u:ℝ)):ℂ)*(((u:ℂ)*z)^n/(n.factorial:ℂ)) := by
+      congr 1
+      funext n
+      simp only [Complex.real_smul,Complex.ofReal_div,Complex.ofReal_mul,Complex.ofReal_pow,
+        Complex.ofReal_natCast,mul_pow]
+      ring
+    _ = (Real.exp (-(u:ℝ)):ℂ)*Complex.exp ((u:ℂ)*z) := by
+      rw [tsum_mul_left,(NormedSpace.expSeries_div_hasSum_exp ((u:ℂ)*z)).tsum_eq,
+        Complex.exp_eq_exp_ℂ]
+    _ = _ := by rw [Complex.ofReal_exp,←Complex.exp_add];congr 1;push_cast;ring
+
+/-- The lattice transform of a linear combination of independent Poisson counts. -/
+theorem marked_transform {ι : Type*} [Fintype ι] (rate : ι → ℝ≥0) (J : ι → ℤ × ℤ)
+    (p : ℝ × ℝ) :
+    latticeTransform (markedLaw rate J) p =
+      Complex.exp (∑ i, (rate i:ℂ)*(latticeChar (J i) p-1)) := by
+  classical
+  rw [latticeTransform,markedLaw,integral_map Measurable.of_discrete.aemeasurable
+    Measurable.of_discrete.aestronglyMeasurable]
+  simp only [latticeChar_sum,latticeChar_nsmul]
+  rw [integral_fintype_prod_eq_prod (fun i (n:ℕ) => (latticeChar (J i) p)^n)]
+  simp only [poisson_pow_integral,Complex.exp_sum]
+
+#print axioms marked_transform
+end OMA.PoissonJumpLaw
+
+/-! ## PoissonEndpointLaw -/
+
+noncomputable section
+namespace OMA.PoissonJumpLaw
+open MeasureTheory ProbabilityTheory BanicFourier OMA.PoissonEdgeMix OMA.MultinomialSharedSteps
+open scoped NNReal BigOperators
+
+def markedRates (r : ℝ≥0) {s : ℝ} (hs : s ∈ Set.Icc 0 1) (i : Fin 6) : ℝ≥0 :=
+  ⟨(r:ℝ)*wt s i,mul_nonneg r.2 (wt_nonneg hs i)⟩
+
+lemma atom_eq_of_transform (r : ℝ≥0) {s : ℝ} (hs : s ∈ Set.Icc 0 1) (ν : Measure (ℤ×ℤ))
+    [IsFiniteMeasure ν] (hν : ∀ p, latticeTransform ν p = Complex.exp
+      ((r:ℂ)/4*fiveJumpSymbol s p.1 p.2)) (j : ℤ×ℤ) :
+    ν.real {j} = poissonWalkAtom r s j := by
+  have h1 := lattice_fourier_inversion ν j
+  simp_rw [hν] at h1
+  have h2 := (poisson_walk_inversion_atom r hs j).symm.trans h1
+  have hpi : (2*Real.pi:ℂ)^2 ≠ 0 := by
+    apply pow_ne_zero
+    exact mul_ne_zero (by norm_num) (Complex.ofReal_ne_zero.mpr Real.pi_ne_zero)
+  rw [mul_comm] at h2
+  exact_mod_cast (mul_right_cancel₀ hpi h2).symm
+
+lemma marked_interpolated_transform (r : ℝ≥0) {s : ℝ} (hs : s ∈ Set.Icc 0 1) (p : ℝ×ℝ) :
+    latticeTransform (markedLaw (markedRates r hs) jump) p =
+    Complex.exp ((r:ℂ)/4*fiveJumpSymbol s p.1 p.2) := by
+  rw [marked_transform]
+  congr 1
+  change (∑ i, ((((r:ℝ)*wt s i):ℝ):ℂ)*(latticeChar (jump i) p-1)) = _
+  have hm : ∑ i, (wt s i : ℂ) = 1 := by exact_mod_cast wt_mass s
+  have hw := interpolated_symbol (1/4) s p.1 p.2
+  change walkSymbol (wt s) jump p = _ at hw
+  push_cast at hw ⊢
+  calc
+    _ = (r:ℂ)*((∑ i,(wt s i:ℂ)*latticeChar (jump i) p) - ∑ i,(wt s i:ℂ)) := by
+      rw [←Finset.sum_sub_distrib,Finset.mul_sum]
+      apply Finset.sum_congr rfl;intro i _;ring
+    _ = _ := by change (r:ℂ)*(walkSymbol (wt s) jump p - _) = _;rw [hw,hm];ring
+
+theorem marked_walk_atom (r : ℝ≥0) {s : ℝ} (hs : s ∈ Set.Icc 0 1) (j : ℤ×ℤ) :
+    (markedLaw (markedRates r hs) jump).real {j} = poissonWalkAtom r s j :=
+  atom_eq_of_transform r hs _ (marked_interpolated_transform r hs) j
+
+def separate : Fin 4 → ℤ×ℤ := ![(1,0),(0,1),(-1,0),(0,-1)]
+def shared : Fin 4 → ℤ×ℤ := ![(1,1),(-1,0),(0,-1),(0,0)]
+
+theorem endpoint_disjoint (t : ℝ≥0) (z : ℤ×ℤ) :
+    (markedLaw (fun _ => t) separate).real {z} = poissonWalkAtom (4*t) 0 z := by
+  apply atom_eq_of_transform _ (by constructor <;> norm_num)
+  intro p
+  rw [marked_transform]
+  change Complex.exp (∑ i:Fin 4,(t:ℂ)*(latticeChar (separate i) p-1)) =
+    Complex.exp (((↑(4*t:ℝ≥0)):ℂ)/4* ∑ i: Fin 5,
+      ((![1-(0:ℝ),1-0,1,1,0] i:ℝ):ℂ)*(Complex.exp (((![p.1,p.2,-p.1,-p.2,p.1+p.2] i:ℝ):ℂ)*Complex.I)-1))
+  congr 1
+  simp [separate,Fin.sum_univ_succ,latticeChar,latticeChar1,add_mul,Complex.exp_add,
+    mul_comm Complex.I,Complex.exp_neg] <;> ring
+
+theorem endpoint_shared (t : ℝ≥0) (z : ℤ×ℤ) :
+    (markedLaw (fun _ => t) shared).real {z} = poissonWalkAtom (4*t) 1 z := by
+  apply atom_eq_of_transform _ (by constructor <;> norm_num)
+  intro p
+  rw [marked_transform]
+  change Complex.exp (∑ i:Fin 4,(t:ℂ)*(latticeChar (shared i) p-1)) =
+    Complex.exp (((↑(4*t:ℝ≥0)):ℂ)/4* ∑ i: Fin 5,
+      ((![1-(1:ℝ),1-1,1,1,1] i:ℝ):ℂ)*(Complex.exp (((![p.1,p.2,-p.1,-p.2,p.1+p.2] i:ℝ):ℂ)*Complex.I)-1))
+  congr 1
+  simp [shared,Fin.sum_univ_succ,latticeChar,latticeChar1,add_mul,Complex.exp_add,
+    mul_comm Complex.I,Complex.exp_neg] <;> ring
+
+#print axioms marked_walk_atom
+#print axioms endpoint_disjoint
+#print axioms endpoint_shared
+
+end OMA.PoissonJumpLaw
+end
+
+/-! ## PoissonEdgeExpectation -/
+
+noncomputable section
+namespace OMA.PoissonJumpLaw
+open MeasureTheory ProbabilityTheory BanicFourier OMA.PoissonEdgeMix OMA.MultinomialSharedSteps
+open scoped NNReal BigOperators
+
+theorem walk_atom_hasSum {ι : Type*} [Fintype ι] (a b : ι → ℝ) (δ : ι → ℤ×ℤ)
+    (s : ℝ) (m : ℕ) (x : ℤ×ℤ) (f : ℤ×ℤ→ℝ) :
+    HasSum (fun z => walk a b δ (atom z) s m x * f z) (walk a b δ f s m x) := by
+  induction m generalizing x with
+  | zero =>
+    have h := hasSum_ite_eq' x (f x)
+    convert h using 1
+    · funext z
+      by_cases hz : x=z
+      · subst z; simp [atom,walk]
+      · simp [atom,walk,hz]
+    · rfl
+  | succ m ih =>
+    have h := hasSum_sum (s:=Finset.univ) (fun i _ =>
+      (ih (x+δ i)).mul_left (a i+s*b i))
+    simpa only [walk,step,Finset.sum_mul,mul_assoc] using h
+
+lemma edge_nonneg (x : ℤ×ℤ) : 0 ≤ edgeProduct x := by
+  unfold edgeProduct absZ; positivity
+
+lemma coord_step (x : ℤ) (v : ℤ) (hv : |v| ≤ 1) : absZ (x+v) ≤ absZ x+1 := by
+  unfold absZ; exact_mod_cast (abs_add_le x v).trans (add_le_add_right hv _)
+
+lemma walk_edge_range {s : ℝ} (hs : s ∈ Set.Icc 0 1) (m : ℕ) (x : ℤ×ℤ) :
+    let w := walk (disjoint (1/4)) (MultinomialSharedSteps.slope (1/4)) jump edgeProduct s m x
+    0 ≤ w ∧ w ≤ (absZ x.1 + m)*(absZ x.2 + m) := by
+  dsimp only
+  induction m generalizing x with
+  | zero => exact ⟨edge_nonneg _,by simp [walk,edgeProduct]⟩
+  | succ m ih =>
+    change 0 ≤ ∑ i, wt s i * walk _ _ jump edgeProduct s m (x+jump i) ∧
+      (∑ i, wt s i * walk _ _ jump edgeProduct s m (x+jump i)) ≤ _
+    constructor
+    · exact Finset.sum_nonneg (fun i _ => mul_nonneg (wt_nonneg hs i) (ih _).1)
+    · let B := (absZ x.1 + ↑(m+1 : ℕ))*(absZ x.2+ ↑(m+1 : ℕ))
+      calc
+        _ ≤ ∑ i, wt s i * B := by
+          apply Finset.sum_le_sum;intro i _
+          apply mul_le_mul_of_nonneg_left _ (wt_nonneg hs i)
+          apply (ih _).2.trans
+          have h₁ : |(jump i).1| ≤ 1 := by fin_cases i <;> norm_num [jump]
+          have h₂ : |(jump i).2| ≤ 1 := by fin_cases i <;> norm_num [jump]
+          apply mul_le_mul
+          · simp only [Prod.fst_add,Nat.cast_add,Nat.cast_one]; linarith [coord_step x.1 (jump i).1 h₁]
+          · simp only [Prod.snd_add,Nat.cast_add,Nat.cast_one]; linarith [coord_step x.2 (jump i).2 h₂]
+          · unfold absZ; positivity
+          · unfold absZ; positivity
+        _ = B := by rw [←Finset.sum_mul,wt_mass,one_mul]
+
+lemma poisson_square_moment (r : ℝ≥0) :
+    Summable (fun m : ℕ => μ r m * (m:ℝ)^2) := by
+  have h1 : Summable (fun m:ℕ => μ r m * (m:ℝ)) := by
+    apply (summable_nat_add_iff 1).mp
+    simpa only [mass_shift] using (mass_hasSum r).summable.mul_left (r:ℝ)
+  apply (summable_nat_add_iff 1).mp
+  have h := (h1.add (mass_hasSum r).summable).mul_left (r:ℝ)
+  apply h.congr
+  intro m
+  rw [pow_two,←mul_assoc,mass_shift]
+  push_cast;ring
+
+lemma mix_edge_summable (r : ℝ≥0) {s : ℝ} (hs : s ∈ Set.Icc 0 1) :
+    Summable (fun m : ℕ => μ r m * avg s m edgeProduct) := by
+  apply Summable.of_nonneg_of_le _ _ (poisson_square_moment r)
+  · intro m;exact mul_nonneg (mass_zero_le r m) (walk_edge_range hs m (0,0)).1
+  · intro m;apply mul_le_mul_of_nonneg_left _ (mass_zero_le r m)
+    simpa [avg,absZ,pow_two] using (walk_edge_range hs m (0,0)).2
+
+theorem walk_edge_expectation (r : ℝ≥0) {s : ℝ} (hs : s ∈ Set.Icc 0 1)
+    (ν : Measure (ℤ×ℤ)) [IsFiniteMeasure ν] (hν : ∀ z,ν.real {z} = poissonWalkAtom r s z) :
+    Integrable edgeProduct ν ∧
+    (∫ z,edgeProduct z ∂ν) = ∑' m, μ r m * avg s m edgeProduct := by
+  let F := fun (m:ℕ) (z:ℤ×ℤ) => μ r m * avg s m (atom z) * edgeProduct z
+  have hrow (m:ℕ) : HasSum (F m) (μ r m * avg s m edgeProduct) := by
+    simpa only [F,avg,mul_assoc] using (walk_atom_hasSum (disjoint (1/4))
+      (MultinomialSharedSteps.slope (1/4)) jump s m (0,0) edgeProduct).mul_left (μ r m)
+  have hcol (z:ℤ×ℤ) : HasSum (fun m=>F m z) (ν.real {z} * edgeProduct z) := by
+    rw [hν];exact (poisson_atom_summable r hs z).hasSum.mul_right _
+  have hn (q:ℕ×(ℤ×ℤ)) : 0 ≤ F q.1 q.2 := by
+    have h := walk_unit_range hs q.1 (atom q.2)
+      (by intro y;unfold atom;split <;> norm_num) (0,0)
+    exact mul_nonneg (mul_nonneg (mass_zero_le r q.1) h.1) (edge_nonneg _)
+  have hdouble : Summable (Function.uncurry F) := (summable_prod_of_nonneg hn).2
+    ⟨fun m=>(hrow m).summable, by simpa only [(hrow _).tsum_eq] using mix_edge_summable r hs⟩
+  have hweights : Summable (fun z=>ν.real {z} * edgeProduct z) := by
+    have hh := ((summable_prod_of_nonneg (fun q => hn q.swap)).1 hdouble.prod_symm).2
+    simpa only [Prod.swap, (hcol _).tsum_eq] using hh
+  have hi : Integrable edgeProduct ν := by
+    suffices h : Integrable edgeProduct (Measure.sum (fun z : ℤ×ℤ =>
+      (ν {z}) • Measure.dirac z)) by simpa only [Measure.sum_smul_dirac] using h
+    apply integrable_sum_dirac (fun _ => measure_ne_top _ _)
+    simpa only [Real.norm_eq_abs,abs_of_nonneg (edge_nonneg _),measureReal_def] using hweights
+  refine ⟨hi,?_⟩
+  rw [integral_countable hi]
+  simpa only [smul_eq_mul, (hcol _).tsum_eq, (hrow _).tsum_eq]
+    using hdouble.tsum_comm
+
+#print axioms walk_edge_expectation
+end OMA.PoissonJumpLaw
+end
+
+/-! ## FiveJumpTailIntegral -/
+
+namespace MultinomialLinearMode.PoissonTail
+open Real Set MeasureTheory
+
+noncomputable def cutoffPoisson (s h : ℝ) (x : ℝ×ℝ) : ℝ :=
+  if |x.1/h| ≤ π ∧ |x.2/h| ≤ π then poissonIntegrand s h x else 0
+
+theorem fiveRadiusBounds {s : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1) (u v : ℝ) :
+    let r := radius s (u,v)
+    r^2 = jumpNormSq s u v ∧ |u| ≤ r ∧ |v| ≤ r ∧ |u+v| ≤ r := by
+  let r := radius s (u,v)
+  have hr : 0 ≤ r := sqrt_nonneg _
+  have h := jumpFormsSquared hs hs' u v
+  have hsq : r^2 = jumpNormSq s u v := sq_sqrt ((sq_nonneg _).trans h.1)
+  have hg (y : ℝ) (hy : y^2 ≤ jumpNormSq s u v) : |y| ≤ r := by
+    apply (sq_le_sq₀ (abs_nonneg _) hr).mp
+    rwa [sq_abs,hsq]
+  exact ⟨hsq,hg _ h.1, hg _ h.2.1,hg _ h.2.2⟩
+
+theorem cutoffBound {s h : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1) (hh : 0 < h) (x : ℝ×ℝ) :
+    |cutoffPoisson s h x| ≤ exp (-((1/15):ℝ)*(radius s x)^2) := by
+  obtain ⟨u,v⟩ := x
+  have hx := fiveRadiusBounds hs hs' u v
+  unfold cutoffPoisson
+  dsimp only
+  split_ifs with hUV
+  · rw [poissonIntegrand,abs_mul,abs_of_pos (exp_pos _)]
+    refine (mul_le_of_le_one_right (exp_pos _).le (abs_cos_le_one _)).trans ?_
+    have hd := planarDamping hUV.1 hUV.2 hs hs' (sq_nonneg h)
+    change exp (realPhase s h u v) ≤ _
+    unfold realPhase
+    rw [add_div]
+    refine hd.trans_eq ?_
+    congr 1
+    rw [hx.1]
+    unfold jumpNormSq
+    field_simp
+  · rw [abs_zero]
+    exact (exp_pos _).le
+
+theorem outerFirstPoly {s h u v : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1) (hh : 20 ≤ h)
+    (hrh : h ≤ radius s (u,v)) :
+    |1+firstPoly s u v/h^2| ≤ (radius s (u,v))^6 := by
+  let r := radius s (u,v)
+  have hr : 2 ≤ r := by dsimp [r]; linarith
+  have hr0 : 0 ≤ r := by linarith
+  obtain ⟨_,hu,hv,hz⟩ := fiveRadiusBounds hs hs' u v
+  change |u| ≤ r at hu
+  change |v| ≤ r at hv
+  change |u+v| ≤ r at hz
+  have h4 (w : ℝ) (hw : |w| ≤ r) : w^4 ≤ r^4 := by
+    have hz := pow_le_pow_left₀ (abs_nonneg w) hw 4
+    rwa [show (4:ℕ)=2*2 by decide, pow_mul, sq_abs, ←pow_mul] at hz
+  have h4u := h4 u hu
+  have h4v := h4 v hv
+  have h4z := h4 (u+v) hz
+  have hq : quarticJump s u v ≤ 5*r^4 := by
+    unfold quarticJump
+    calc
+      _ ≤ 2*(r^4+r^4)+1*r^4 := by
+        gcongr <;> linarith
+      _ = _ := by ring
+  have hc : |cubicJump s u v| ≤ 3*r^3 := by
+    unfold cubicJump
+    simp only [abs_mul,abs_of_nonneg hs,abs_of_pos (by norm_num : (0:ℝ) < 3)]
+    calc
+      _ ≤ 3*1*r*r*r := by gcongr
+      _ = _ := by ring
+  have hr3 : r ≤ r^3/2 := by
+    have h2 := pow_le_pow_left₀ (by norm_num : (0:ℝ) ≤ 2) hr 2
+    nlinarith [mul_nonneg hr0 (show 0 ≤ r^2-2 by nlinarith)]
+  have hl : |u+v-cubicJump s u v/6| ≤ r^3 := by
+    refine (abs_sub _ _).trans ?_
+    rw [abs_div,abs_of_pos (by norm_num : (0:ℝ)<6)]
+    linarith
+  have hl2 := pow_le_pow_left₀ (abs_nonneg _) hl 2
+  rw [sq_abs] at hl2
+  have hq0 : 0 ≤ quarticJump s u v := by
+    unfold quarticJump
+    have : 0 ≤ 2-s := by linarith
+    positivity
+  have hP : |firstPoly s u v| ≤ 5*r^4/24 + r^6/2 := by
+    unfold firstPoly
+    refine (abs_sub _ _).trans ?_
+    rw [abs_of_nonneg (by positivity : 0 ≤ quarticJump s u v/24),
+      abs_of_nonneg (by positivity : 0 ≤ (u+v-cubicJump s u v/6)^2/2)]
+    nlinarith
+  have hh2 : 1 ≤ h^2 := by nlinarith [sq_nonneg (h-1)]
+  have h4le : r^4 ≤ r^6 := by
+    have h2 := pow_le_pow_left₀ (by norm_num : (0:ℝ) ≤ 2) hr 2
+    nlinarith [mul_nonneg (show 0 ≤ r^4 by positivity) (show 0 ≤ r^2-1 by nlinarith)]
+  have h6 := pow_le_pow_left₀ (by norm_num : (0:ℝ) ≤ 2) hr 6
+  calc
+    _ ≤ |(1:ℝ)| + |firstPoly s u v/h^2| := abs_add_le _ _
+    _ ≤ 1 + |firstPoly s u v| := by
+      rw [abs_one,abs_div,abs_of_nonneg (sq_nonneg h)]
+      gcongr
+      exact div_le_self (abs_nonneg _) hh2
+    _ ≤ _ := by nlinarith
+
+theorem fiveJumpNormalizedRemainder {s h : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1) (hh : 20 ≤ h) :
+    |normalizer s * (∫ x, cutoffPoisson s h x - gaussComparison s h x)| ≤ 27/(h^2)^2 := by
+  have hh0 : 0 < h := by linarith
+  have ht := pow_le_pow_left₀ (by norm_num : (0:ℝ) ≤ 20) hh 2
+  norm_num at ht
+  apply integratedErrorBound hs hs' ht
+  intro x
+  obtain ⟨u,v⟩ := x
+  let r := radius s (u,v)
+  have hr : 0 ≤ r := sqrt_nonneg _
+  change |cutoffPoisson s h (u,v)-gaussComparison s h (u,v)| ≤
+      exp (-(11/24)*r^2)*radialError r/(h^2)^2 +
+        (r^16*exp (-((1/15):ℝ)*r^2)+r^22*exp (-((1/2):ℝ)*r^2))/(h^2)^8
+  by_cases hri : r ≤ h
+  · have hg := fiveRadiusBounds hs hs' u v
+    have hcut (y : ℝ) (hy : |y| ≤ r) : |y/h| ≤ π := by
+      rw [abs_div,abs_of_pos hh0]
+      refine le_trans ((div_le_one hh0).2 (hy.trans hri)) ?_
+      linarith [pi_gt_three]
+    rw [cutoffPoisson,if_pos ⟨hcut _ hg.2.1,hcut _ hg.2.2.1⟩]
+    have hi := innerFiveJump hs hs' hh0 (u,v) hri
+    refine hi.trans ?_
+    change _/h^4 ≤ _/(h^2)^2+_
+    rw [show (h^2)^2=h^4 by ring]
+    apply le_add_of_nonneg_right
+    positivity
+  · have hrh := (lt_of_not_ge hri).le
+    have hp := cutoffBound hs hs' hh0 (u,v)
+    have hq := outerFirstPoly hs hs' hh hrh
+    have h16 := pow_le_pow_left₀ hh0.le hrh 16
+    have hb : |gaussComparison s h (u,v)| ≤ exp (-((1/2):ℝ)*r^2)*r^6 := by
+      rw [gaussComparison, abs_mul,abs_of_pos (exp_pos _)]
+      change exp (-r^2/2)*_ ≤ _
+      rw [show -r^2/2 = -((1/2):ℝ)*r^2 by ring]
+      exact mul_le_mul_of_nonneg_left hq (exp_pos _).le
+    have he := (abs_sub (cutoffPoisson s h (u,v)) (gaussComparison s h (u,v))).trans (add_le_add hp hb)
+    refine he.trans ((le_add_of_nonneg_left ?_).trans' ?_)
+    · unfold radialError
+      positivity
+    · apply (le_div_iff₀ (by positivity)).2
+      calc
+        _ ≤ (exp (-((1/15):ℝ)*r^2)+exp (-((1/2):ℝ)*r^2)*r^6)*r^16 := by
+          change (_+_)*(h^2)^8 ≤ _
+          rw [show (h^2)^8 = h^16 by ring]
+          exact mul_le_mul_of_nonneg_left h16 (by positivity)
+        _ = _ := by ring
+
+#print axioms fiveJumpNormalizedRemainder
+end MultinomialLinearMode.PoissonTail
+
+/-! ## PoissonEdgeMoments -/
+
+namespace OMA.JointPoisson
+
+open MeasureTheory ProbabilityTheory
+open scoped NNReal
+
+private noncomputable def raw (k : ℕ) (v : ℝ) : ℝ :=
+  match k with
+  | 0 => 1
+  | 1 => v
+  | 2 => v^2+v
+  | 3 => v^3+3*v^2+v
+  | 4 => v^4+6*v^3+7*v^2+v
+  | _ => 0
+
+private theorem raw_sum (u : ℝ≥0) (k : ℕ) (hk : k ≤ 4) :
+    HasSum (fun n : ℕ => (poissonMeasure u).real {n} * (n:ℝ)^k) (raw k u) := by
+  have h := OMA.OccupancyScores.poisson_factorial_moments u
+  interval_cases k
+  · simpa [raw,Nat.descFactorial] using h 0
+  · simpa [raw,Nat.descFactorial] using h 1
+  · convert! (h 2).add (h 1) using 1
+    · funext n; rcases n with _|n <;> simp [Nat.descFactorial] <;> ring
+    · simp [raw]
+  · convert! ((h 3).add ((h 2).mul_left 3)).add (h 1) using 1
+    · funext n; rcases n with _|_|n <;> simp [Nat.descFactorial] <;> ring
+    · simp [raw]
+  · convert! (((h 4).add ((h 3).mul_left 6)).add ((h 2).mul_left 7)).add (h 1) using 1
+    · funext n; rcases n with _|_|_|n <;> simp [Nat.descFactorial] <;> ring
+    · simp [raw]
+
+private theorem eval_pow_integral {r : ℕ} (u : ℝ≥0) (i : Fin r) (k : ℕ) (hk : k ≤ 4) :
+    (∫ x, (x i : ℝ)^k ∂(law r u)) = raw k u := by
+  have eval : HasLaw (fun x : Counts r => x i) (poissonMeasure u) (law r u) :=
+    ⟨(measurable_pi_apply i).aemeasurable,(measurePreserving_eval (fun _ : Fin r => poissonMeasure u) i).map_eq⟩
+  calc
+    _ = ∫ n : ℕ, (n : ℝ)^k ∂(poissonMeasure u) :=
+      eval.integral_comp (f:=fun (n : ℕ) => (n:ℝ)^k) (Measurable.of_discrete.aestronglyMeasurable)
+    _ = _ := by
+      rw [integral_poissonMeasure]
+      simpa only [smul_eq_mul, poissonMeasure_real_singleton] using (raw_sum u k hk).tsum_eq
+
+private theorem eval_le_total {r : ℕ} (x : Counts r) (i : Fin r) : (x i : ℝ) ≤ (total x:ℝ) := by
+  exact_mod_cast Finset.single_le_sum (f := x) (fun j _ => Nat.zero_le (x j)) (Finset.mem_univ i)
+
+private theorem mixed_bound {r : ℕ} (i j : Fin r) (x : Counts r) (a b : ℕ) :
+    |(x i : ℝ)^a * (x j : ℝ)^b| ≤ 1*((total x:ℝ)+1)^(a+b) := by
+  rw [abs_of_nonneg (by positivity),one_mul,pow_add]
+  apply mul_le_mul (pow_le_pow_left₀ (Nat.cast_nonneg _) (by linarith [eval_le_total x i]) _)
+    (pow_le_pow_left₀ (Nat.cast_nonneg _) (by linarith [eval_le_total x j]) _) <;> positivity
+
+private theorem mixed_integral {r : ℕ} (u : ℝ≥0) {i j : Fin r} (hij : i ≠ j)
+    (a b : ℕ) (ha : a ≤ 4) (hb : b ≤ 4) :
+    (∫ x, (x i : ℝ)^a * (x j : ℝ)^b ∂(law r u)) = raw a u * raw b u := by
+  let X : Fin r → Counts r → ℕ := fun z x => x z
+  have hi : iIndepFun X (law r u) :=
+    iIndepFun_pi (μ := fun _ : Fin r => poissonMeasure u) (X := fun _ => id) (fun _ => aemeasurable_id)
+  have h := (hi.indepFun hij).integral_fun_comp_mul_comp (f:=fun n:ℕ => (n:ℝ)^a)
+    (g:=fun n:ℕ => (n:ℝ)^b) (measurable_pi_apply i).aemeasurable (measurable_pi_apply j).aemeasurable
+    (Measurable.of_discrete.aestronglyMeasurable) (Measurable.of_discrete.aestronglyMeasurable)
+  simpa only [X, eval_pow_integral u i a ha, eval_pow_integral u j b hb] using h
+
+private theorem difference_power {r : ℕ} (u : ℝ≥0) (hu : 0 < (u:ℝ)) {i j : Fin r} (hij : i ≠ j)
+    (k : ℕ) (hk : k ≤ 4) :
+    (∫ x, ((x i : ℝ)-(x j : ℝ))^k ∂(law r u)) =
+    ∑ a ∈ Finset.range (k+1), ((-1:ℝ)^(a+k)*(k.choose a:ℝ))*(raw a u * raw (k-a) u) := by
+  let C : ℕ → ℝ := fun a => (-1:ℝ)^(a+k)*(k.choose a:ℝ)
+  let H : ℕ → Counts r → ℝ := fun a x => (x i:ℝ)^a * (x j:ℝ)^(k-a)
+  have hx (x : Counts r) : ((x i:ℝ)-(x j:ℝ))^k = ∑ a ∈ Finset.range (k+1), C a*H a x := by
+    rw [sub_pow]; apply Finset.sum_congr rfl
+    intro a _
+    dsimp [H,C]
+    ring
+  simp_rw [hx]
+  rw [integral_finsetSum]
+  · apply Finset.sum_congr rfl
+    intro a ha
+    rw [integral_const_mul, show (∫ x, H a x ∂law r u) = _ from
+      mixed_integral u hij a (k-a) (by have := Finset.mem_range.mp ha; omega) (by omega)]
+  · intro a _
+    exact (integrable_polygrowth u hu (a+(k-a)) 1 (mixed_bound i j · a (k-a))).const_mul (C a)
+
+/-- Actual equal-mean independent Skellam second and fourth moments, for
+any two distinct coordinates of the full Poisson sample. -/
+theorem difference_moments {r : ℕ} (u : ℝ≥0) (hu : 0 < (u:ℝ)) {i j : Fin r} (hij : i ≠ j) :
+    (∫ x, ((x i : ℝ)-(x j : ℝ))^2 ∂(law r u)) = 2*(u:ℝ) ∧
+    (∫ x, ((x i : ℝ)-(x j : ℝ))^4 ∂(law r u)) = 2*(u:ℝ)+12*(u:ℝ)^2 := by
+  constructor
+  · rw [difference_power u hu hij 2 (by decide)]
+    norm_num [Finset.sum_range_succ, raw, Nat.choose] <;> ring
+  · rw [difference_power u hu hij 4 (by decide)]
+    norm_num [Finset.sum_range_succ, raw, Nat.choose] <;> ring
+
+#print axioms difference_moments
+end OMA.JointPoisson
+
+/-! ## SkellamMoment -/
+
+namespace OMA.SkellamEdge
+
+open MeasureTheory ProbabilityTheory Real Set
+open scoped NNReal
+open OccupancyAbsoluteMoment
+
+lemma nat_integrable (r : ℝ≥0) : Integrable (fun k : ℕ => (k:ℝ)) (poissonMeasure r) := by
+  apply integrable_poissonMeasure_iff.mpr
+  simpa only [Real.norm_natCast,mass,poissonMeasure_real_singleton,mul_comm] using (first_moment r).summable
+
+lemma unit_integrable {α : Type*} [MeasurableSpace α] [DiscreteMeasurableSpace α]
+    (μ : Measure α) [IsFiniteMeasure μ] {f : α → ℝ} (hf : ∀ a, |f a| ≤ 1) : Integrable f μ :=
+  Integrable.of_bound Measurable.of_discrete.aestronglyMeasurable 1 (Filter.Eventually.of_forall hf)
+
+lemma stein (r : ℝ≥0) (g : ℕ → ℝ) (hg : ∀ k, |g k| ≤ 1) :
+    (∫ k : ℕ, (k:ℝ)*g k ∂poissonMeasure r) = r * (∫ k : ℕ, g (k+1) ∂poissonMeasure r) := by
+  have hi := hasSum_integral_poissonMeasure (unit_integrable (poissonMeasure r) (fun k => hg (k+1)))
+  have hi' : HasSum (fun k : ℕ => mass r k*g (k+1)) (∫ k, g (k+1) ∂poissonMeasure r) := by
+    simpa only [mass,poissonMeasure_real_singleton,smul_eq_mul] using hi
+  have hh : HasSum (fun k : ℕ => mass r k*((k:ℝ)*g k)) ((r:ℝ)*(∫ k, g (k+1) ∂poissonMeasure r)) := by
+    rw [← hasSum_nat_add_iff' 1]
+    simp only [Finset.sum_range_one,Nat.cast_zero,zero_mul,mul_zero,sub_zero]
+    convert! hi'.mul_left (r:ℝ) using 1
+    funext k
+    calc
+      _ = (((k+1:ℕ):ℝ)*mass r (k+1))*g (k+1) := by ring
+      _ = _ := by rw [recurrence];ring
+  rw [integral_poissonMeasure]
+  simpa only [mass,poissonMeasure_real_singleton,smul_eq_mul] using hh.tsum_eq
+
+def shift1 (a : ℕ × ℕ) : ℕ × ℕ := (a.1+1,a.2)
+def shift2 (a : ℕ × ℕ) : ℕ × ℕ := (a.1,a.2+1)
+
+lemma bounded_n1 (r : ℝ≥0) (f : ℕ × ℕ → ℝ) (hf : ∀ a, |f a| ≤ 1) :
+    Integrable (fun a => (a.1:ℝ)*f a) (pairLaw r) := by
+  apply ((nat_integrable r).comp_fst (poissonMeasure r)).mono' Measurable.of_discrete.aestronglyMeasurable
+  filter_upwards with a
+  simpa only [Real.norm_eq_abs,abs_mul,Nat.abs_cast] using mul_le_of_le_one_right (by positivity : 0 ≤ (a.1:ℝ)) (hf a)
+
+lemma bounded_n2 (r : ℝ≥0) (f : ℕ × ℕ → ℝ) (hf : ∀ a, |f a| ≤ 1) :
+    Integrable (fun a => (a.2:ℝ)*f a) (pairLaw r) := by
+  apply ((nat_integrable r).comp_snd (poissonMeasure r)).mono' Measurable.of_discrete.aestronglyMeasurable
+  filter_upwards with a
+  simpa only [Real.norm_eq_abs,abs_mul,Nat.abs_cast] using mul_le_of_le_one_right (by positivity : 0 ≤ (a.2:ℝ)) (hf a)
+
+lemma stein_pair_first (r : ℝ≥0) (f : ℕ × ℕ → ℝ) (hf : ∀ a, |f a| ≤ 1) :
+    (∫ a, (a.1:ℝ)*f a ∂pairLaw r) = r * ∫ a, f (shift1 a) ∂pairLaw r := by
+  rw [integral_prod_symm _ (bounded_n1 r f hf),integral_prod_symm _ (unit_integrable (pairLaw r) (fun a => hf (shift1 a)))]
+  simp_rw [show ∀ y : ℕ, (∫ x : ℕ, (x:ℝ)*f (x,y) ∂poissonMeasure r) = r*(∫ x : ℕ, f (x+1,y) ∂poissonMeasure r) from fun y => stein r _ (fun x => hf (x,y))]
+  rw [integral_const_mul]
+  rfl
+
+lemma stein_pair_second (r : ℝ≥0) (f : ℕ × ℕ → ℝ) (hf : ∀ a, |f a| ≤ 1) :
+    (∫ a, (a.2:ℝ)*f a ∂pairLaw r) = r * ∫ a, f (shift2 a) ∂pairLaw r := by
+  rw [integral_prod _ (bounded_n2 r f hf),integral_prod _ (unit_integrable (pairLaw r) (fun a => hf (shift2 a)))]
+  simp_rw [show ∀ x : ℕ, (∫ y : ℕ, (y:ℝ)*f (x,y) ∂poissonMeasure r) = r*(∫ y : ℕ, f (x,y+1) ∂poissonMeasure r) from fun x => stein r _ (fun y => hf (x,y))]
+  rw [integral_const_mul]
+  rfl
+
+def gtI (a : ℕ × ℕ) : ℝ := if a.2 < a.1 then 1 else 0
+def atomI (j : ℤ) (a : ℕ × ℕ) : ℝ := if diff a = j then 1 else 0
+lemma gtBound (a : ℕ × ℕ) : |gtI a| ≤ 1 := by unfold gtI;split <;> norm_num
+lemma atomBound (j : ℤ) (a : ℕ × ℕ) : |atomI j a| ≤ 1 := by unfold atomI;split <;> norm_num
+
+lemma shift_indicator (a : ℕ × ℕ) : gtI (shift1 a) - gtI (shift2 a) = atomI 0 a + atomI 1 a := by
+  rcases a with ⟨n,m⟩
+  change ((if m<n+1 then (1:ℝ) else 0) - (if m+1<n then (1:ℝ) else 0)) = ((if (n:ℤ)-(m:ℤ)=0 then (1:ℝ) else 0) + (if (n:ℤ)-(m:ℤ)=1 then (1:ℝ) else 0))
+  by_cases h0 : n=m
+  · have h1 : ¬ (m+1<n) := by omega
+    have h2 : m<n+1 := by omega
+    have h3 : (n:ℤ)-(m:ℤ)=0 := by omega
+    have h4 : ¬ ((n:ℤ)-(m:ℤ)=1) := by omega
+    rw [if_pos h2,if_neg h1,if_pos h3,if_neg h4];norm_num
+  by_cases h1 : n=m+1
+  · have h2 : m<n+1 := by omega
+    have h3 : ¬ (m+1<n) := by omega
+    have h4 : ¬ ((n:ℤ)-(m:ℤ)=0) := by omega
+    have h5 : (n:ℤ)-(m:ℤ)=1 := by omega
+    rw [if_pos h2,if_neg h3,if_neg h4,if_pos h5];norm_num
+  have h4 : ¬ ((n:ℤ)-(m:ℤ)=0) := by omega
+  have h5 : ¬ ((n:ℤ)-(m:ℤ)=1) := by omega
+  rw [if_neg h4,if_neg h5]
+  by_cases h : m<n+1
+  · rw [if_pos h,if_pos (by omega : m+1<n)];norm_num
+  · rw [if_neg h,if_neg (by omega : ¬ (m+1<n))];norm_num
+
+theorem skellam_abs_mean (r : ℝ≥0) :
+    (∫ a, |(a.1:ℝ)-(a.2:ℝ)| ∂pairLaw r) = 2*(r:ℝ)*w r := by
+  let L (a : ℕ × ℕ) := (a.1:ℝ)*gtI a - (a.2:ℝ)*gtI a
+  have Li : Integrable L (pairLaw r) := (bounded_n1 r gtI gtBound).sub (bounded_n2 r gtI gtBound)
+  have hp (a : ℕ × ℕ) : |(a.1:ℝ)-(a.2:ℝ)| = L a + L a.swap := by
+    rcases a with ⟨n,m⟩
+    simp only [L,gtI,Prod.swap]
+    rcases lt_trichotomy n m with hn|he|hm
+    · simp [hn,not_lt.mpr hn.le,abs_of_nonpos (show (n:ℝ)-(m:ℝ) ≤ 0 by exact sub_nonpos.mpr (by exact_mod_cast hn.le))]
+    · simp [he]
+    · simp [hm,not_lt.mpr hm.le,abs_of_nonneg (show 0 ≤ (n:ℝ)-(m:ℝ) by exact sub_nonneg.mpr (by exact_mod_cast hm.le))]
+  have hs : (∫ a, L a ∂pairLaw r) = (r:ℝ)*w r := by
+    dsimp only [L]
+    rw [integral_sub (bounded_n1 r gtI gtBound) (bounded_n2 r gtI gtBound),stein_pair_first r gtI gtBound,stein_pair_second r gtI gtBound,←mul_sub]
+    congr 1
+    rw [←integral_sub (unit_integrable _ (fun a => gtBound (shift1 a))) (unit_integrable _ (fun a => gtBound (shift2 a)))]
+    simp_rw [shift_indicator]
+    rw [integral_add (unit_integrable _ (atomBound 0)) (unit_integrable _ (atomBound 1)),w,p0_poisson,p1_poisson]
+    rfl
+  simp_rw [hp]
+  change (∫ a, L a + (L ∘ Prod.swap) a ∂pairLaw r) = _
+  rw [integral_add Li Li.swap]
+  have hswap : (∫ a, (L ∘ Prod.swap) a ∂pairLaw r) = ∫ a, L a ∂pairLaw r := integral_prod_swap L
+  rw [hswap,hs]
+  ring
+
+theorem skellam_abs_integrable (r : ℝ≥0) :
+    Integrable (fun a : ℕ × ℕ => |(a.1:ℝ)-(a.2:ℝ)|) (pairLaw r) :=
+  (((nat_integrable r).comp_fst (poissonMeasure r)).sub ((nat_integrable r).comp_snd (poissonMeasure r))).abs
+#print axioms skellam_abs_integrable
+#print axioms skellam_abs_mean
+end OMA.SkellamEdge
+
+/-! ## DisjointError -/
+
+namespace BanicFourier
+open MeasureTheory ProbabilityTheory Set Real OMA.MultinomialSharedSteps OMA.PoissonEdgeMix
+open scoped NNReal BigOperators
+noncomputable section
+
+/-- Perturbation of the disjoint characteristic function in the interpolation parameter. -/
+theorem perturbed_disjoint_power {N k : ℕ} (hN : 6 ≤ N) (hk : k ≤ 2)
+    {D d : ℝ} (hD : 0 ≤ D) (hD1 : D ≤ 1)
+    (hd : 0 ≤ d) (hsmall : d ≤ D^2) (hhalf : d ≤ D/2) :
+    |(1-D+d)^(N-k)-exp (-(N:ℝ)*D)| ≤
+      exp (-((N:ℝ)*D)/8)/N*(2*((N:ℝ)*D)^2+4*((N:ℝ)*D)) := by
+  let T := D-d
+  let W := (N:ℝ)*D
+  have hN' : (0:ℝ)<N := by exact_mod_cast (by omega : 0<N)
+  have hT : 0 ≤ T := by dsimp [T]; linarith
+  have hT1 : T ≤ 1 := by dsimp [T]; linarith
+  have hTW : (N:ℝ)*T ≤ W := mul_le_mul_of_nonneg_left (by dsimp [T];linarith) hN'.le
+  have hWT : W/2 ≤ (N:ℝ)*T := by
+    dsimp [T,W]; nlinarith [mul_nonneg hN'.le (sub_nonneg.mpr hhalf)]
+  have hs := scaled_compare hN hk (-(T:ℂ)) (W/2) W
+  have hz : ‖-(T:ℂ)‖=T := by simp [abs_of_nonneg hT]
+  have he : (-(T:ℂ)).re = -T := by simp
+  rw [hz,he] at hs
+  have hs' := hs (by nlinarith [mul_nonneg hT (sub_nonneg.mpr hT1)]) (by linarith) hTW
+  have hec : (1+ -(T:ℂ))^(N-k)-Complex.exp ((N:ℂ)* -(T:ℂ)) =
+      (((1-D+d)^(N-k)-exp (-(N:ℝ)*T):ℝ):ℂ) := by
+    push_cast
+    dsimp [T]
+    push_cast
+    congr 2 <;> ring
+  rw [hec,Complex.norm_real,Real.norm_eq_abs] at hs'
+  have hE : |exp (-(N:ℝ)*T)-exp (-(N:ℝ)*D)| ≤ exp (-W/8)/N*W^2 := by
+    have hpo : 0 ≤ (N:ℝ)*d := mul_nonneg hN'.le hd
+    have hh : (-(N:ℝ)*D) = -(N:ℝ)*T+(-(N:ℝ)*d) := by dsimp [T];ring
+    have hscale : exp (-(N:ℝ)*T) ≤ exp (-W/8) := exp_le_exp.mpr (by linarith [mul_nonneg hN'.le hT])
+    rw [hh,exp_add,←mul_one_sub,abs_mul,abs_of_nonneg (exp_nonneg _),
+      abs_of_nonneg (sub_nonneg.mpr (exp_le_one_iff.mpr (by linarith)))]
+    have hlin : 1-exp (-(N:ℝ)*d) ≤ (N:ℝ)*d := by linarith [Real.add_one_le_exp (-(N:ℝ)*d)]
+    have hpoly : (N:ℝ)*d ≤ W^2/N := by
+      apply (le_div_iff₀ hN').2
+      dsimp [W]; nlinarith [mul_nonneg (sq_nonneg (N:ℝ)) (sub_nonneg.mpr hsmall)]
+    calc
+      _ ≤ exp (-W/8)*(W^2/N) := mul_le_mul hscale (hlin.trans hpoly)
+        (sub_nonneg.mpr (exp_le_one_iff.mpr (by linarith))) (exp_nonneg _)
+      _ = _ := by ring
+  have ee : -(W/2)/4 = -W/8 := by ring
+  rw [ee] at hs'
+  have hh := abs_sub_le ((1-D+d)^(N-k)) (exp (-(N:ℝ)*T)) (exp (-(N:ℝ)*D))
+  change _ ≤ exp (-W/8)/N*(2*W^2+4*W)
+  linarith
+
+def disjointDelta (n : ℕ) (x : ℝ) : ℝ := 2*(1/(n:ℝ))*(1-cos x)
+def disjointRate (n : ℕ) (p : ℝ×ℝ) : ℝ := disjointDelta n p.1+disjointDelta n p.2
+def disjointBase (n : ℕ) (t : ℝ) (p : ℝ×ℝ) : ℝ :=
+  1-disjointRate n p+t*(disjointDelta n p.1*disjointDelta n p.2)
+
+theorem disjointDelta_bounds {n : ℕ} (hn : 16 ≤ n) (x : ℝ) (hx : |x| ≤ π) :
+    0 ≤ disjointDelta n x ∧ disjointDelta n x ≤ 1/4 ∧
+    ((4/π^2)*x^2)/(n:ℝ) ≤ disjointDelta n x ∧ disjointDelta n x ≤ x^2/(n:ℝ) := by
+  have hn' : (16:ℝ) ≤ n := by exact_mod_cast hn
+  have hn0 : (0:ℝ)<n := by linarith
+  have he : disjointDelta n x = (2*(1-cos x))/(n:ℝ) := by unfold disjointDelta;ring
+  rw [he]
+  refine ⟨div_nonneg (by linarith [cos_le_one x]) hn0.le, (div_le_iff₀ hn0).2 ?_,
+    div_le_div_of_nonneg_right ?_ hn0.le,div_le_div_of_nonneg_right ?_ hn0.le⟩
+  · linarith [neg_one_le_cos x]
+  · have hsq := cos_le_one_sub_mul_cos_sq hx
+    rw [show 4 / π^2*x^2=2*(2 / π^2*x^2) by ring]
+    linarith
+  · linarith [one_sub_sq_div_two_le_cos (x:=x)]
+
+theorem disjoint_power_compare {N n k : ℕ} (hN : 6 ≤ N) (hn : 16 ≤ n) (hk : k ≤ 2)
+    {t : ℝ} (ht : t∈Icc 0 1) {p : ℝ×ℝ} (hp : p∈square) :
+    let W := ((N:ℝ)/n)*(p.1^2+p.2^2)
+    |(disjointBase n t p)^(N-k)-exp (-(N:ℝ)*disjointRate n p)| ≤
+      exp (-(1/(2*π^2))*W)/N*(2*W^2+4*W) := by
+  let a := disjointDelta n p.1
+  let b := disjointDelta n p.2
+  let D := a+b
+  let d := t*(a*b)
+  let U := (N:ℝ)*D
+  let W := ((N:ℝ)/n)*(p.1^2+p.2^2)
+  have hn0 : (0:ℝ)<n := by exact_mod_cast (by omega : 0<n)
+  have hN0 : (0:ℝ)<N := by exact_mod_cast (by omega : 0<N)
+  obtain ⟨ha,ha1,hal,hau⟩ := disjointDelta_bounds hn p.1 (abs_le.mpr hp.1)
+  obtain ⟨hb,hb1,hbl,hbu⟩ := disjointDelta_bounds hn p.2 (abs_le.mpr hp.2)
+  change 0 ≤ a at ha; change 0 ≤ b at hb
+  change a ≤ 1/4 at ha1; change b ≤ 1/4 at hb1
+  have hd : 0 ≤ d := mul_nonneg ht.1 (mul_nonneg ha hb)
+  have hdab : d ≤ a*b := mul_le_of_le_one_left (mul_nonneg ha hb) ht.2
+  have h := perturbed_disjoint_power hN hk (D:=D) (d:=d)
+      (add_nonneg ha hb) (by dsimp [D];linarith) hd
+      (by dsimp [D];nlinarith [sq_nonneg a,sq_nonneg b,mul_nonneg ha hb])
+      (by dsimp [D];nlinarith [mul_nonneg ha (sub_nonneg.mpr hb1)])
+  have hU : 0 ≤ U := mul_nonneg hN0.le (add_nonneg ha hb)
+  have hUW : U ≤ W := by
+    dsimp [U,D,W]
+    rw [show (N:ℝ)/n*(p.1^2+p.2^2) = (N:ℝ)*(p.1^2/n+p.2^2/n) by ring]
+    exact mul_le_mul_of_nonneg_left (add_le_add hau hbu) hN0.le
+  have hWU : (4/π^2)*W ≤ U := by
+    dsimp [U,D,W]
+    rw [show (4/π^2)*((N:ℝ)/n*(p.1^2+p.2^2)) =
+      (N:ℝ)*(((4/π^2)*p.1^2)/n+((4/π^2)*p.2^2)/n) by ring]
+    exact mul_le_mul_of_nonneg_left (add_le_add hal hbl) hN0.le
+  change _ ≤ exp (-(1/(2*π^2))*W)/N*(2*W^2+4*W)
+  apply h.trans
+  change exp (-U/8)/N*(2*U^2+4*U) ≤ _
+  apply mul_le_mul _ _ (by positivity) (by positivity)
+  · apply div_le_div_of_nonneg_right _ hN0.le
+    apply exp_le_exp.mpr
+    calc -U/8 ≤ -((4/π^2)*W)/8 := by linarith
+         _ = _ := by ring
+  · nlinarith [sq_le_sq' (by linarith : -W ≤ U) hUW]
+#print axioms disjoint_power_compare
+end
+end BanicFourier
+
+/-! ## CertificateLaw -/
+
+namespace MultinomialLocalization.IntervalArithmetic
+
+open ProbabilityTheory OMA.OccupancyAbsoluteMoment
+open scoped NNReal
+
+noncomputable def rationalRate (z q : ℕ) : ℝ≥0 := (z:ℝ≥0) / q
+
+def massAt (u : ℤ) (z q : ℕ) : ℕ → Bounds := iterateMass (expBounds u z q) z q
+
+/-- Every computed mass interval contains the singleton probability under
+the actual Poisson measure at this rational parameter. -/
+theorem massAt_sound {u : ℤ} {z q : ℕ} (hu : 0 < u) (hq : 0 < q) (hz : z ≤ 400*q) :
+    ∀ k, encloses (massAt u z q k) u (mass (rationalRate z q) k) := by
+  apply iterateMass_sound _ u z q hq
+  · simpa [mass,poissonMeasure_real_singleton,rationalRate, neg_div] using expBounds_sound hu hq hz
+  · intro k
+    have h := recurrence (rationalRate z q) k
+    simp [rationalRate] at h
+    have hq' : (q:ℝ) ≠ 0 := by positivity
+    dsimp [rationalRate]
+    field_simp at h ⊢
+    nlinarith only [h]
+
+/-- The computed first-absolute-moment interval encloses the expected
+absolute distance from any given integer under that same Poisson law. -/
+theorem gAt_sound {u : ℤ} {z q : ℕ} (hu : 0 < u) (hq : 0 < q) (hz : z ≤ 400*q) (k : ℕ) :
+    encloses (gBounds k z q u (sumBounds (massAt u z q) (k+1)) (massAt u z q k)) u
+      (∫ x : ℕ, |(k:ℝ)-(x:ℝ)| ∂poissonMeasure (rationalRate z q)) := by
+  rw [abs_integral]
+  have h := massAt_sound hu hq hz
+  have hk := gBounds_sound (k := k) (z := z) hq (sumBounds_sound (k+1) h) (h k)
+  simpa [cumulative,rationalRate,mul_div_assoc] using hk
+
+#print axioms massAt_sound
+#print axioms gAt_sound
+end MultinomialLocalization.IntervalArithmetic
 
 namespace MultinomialLocalization
 

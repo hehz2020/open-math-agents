@@ -28,7 +28,7 @@ The finite-sample comparison below proves that for $n\ge16$ and $t\ge1$,
 $$
  V(N,n)/N=F(t)-(P_t+4Q_t)/N+O(1/N)
 $$
-with an absolute error constant. As $t\to\infty$, $P_t/t\to2A$ and $Q_t/t\to2B$. Indeed the centered Poisson counts divided by $\sqrt t$ converge jointly to independent standard normals. Their fourth moments are uniformly bounded for $t\ge1$, allowing passage to second moments of absolute differences. Two normalized differences with one common bin have correlation $1/2$ up to a change of sign. For standard jointly normal $U,V$ of correlation $\rho$, $\mathbb E|UV|=(2/\pi)(\sqrt{1-\rho^2}+\rho\arcsin\rho)$. This follows by writing $U=r\cos\theta$, $V=r\cos(\theta-\arccos\rho)$ in isotropic two-dimensional polar coordinates and integrating over $\theta$.
+with an absolute error constant. The endpoint penalty is bounded above and below by positive multiples of $t$ for large $t$. Indeed $Q_t=\operatorname{Var}(E[|Z_1-Z_2|\mid Z_1])$ lies between zero and $P_t$ by the law of total variance, and $P_t\le E[(Z_1-Z_2)^2]=2t$. The one-dimensional Fourier calculation below gives $P_t/t=2-m^2/t\to2-4/\pi>0$, where $m=E|Z_1-Z_2|$. These observations give all the endpoint estimates needed for global localization.
 
 The large-intensity calculation below gives constants $0<c_0<C_0$ such that $c_0/t\le S-F(t)\le C_0/t$ for $t\ge400$. For the upper bound on the loss, its Fourier approximation error is two-sided and its order-$1/t$ coefficient is bounded uniformly. The one-edge error is $O(t^{-2})$: the derivative obtained in the Fourier section has magnitude $4(p_0-p_1)^2$, and, with $p_1=\Pr(Z_1-Z_2=1)$,
 $$
@@ -43,7 +43,11 @@ In particular $n=\lfloor\sqrt N\rfloor$ gives $V/N\ge S-O(N^{-1/2})$. If $n/\sqr
 
 Three boundary cases complete the argument.
 
-1. **Fixed $n$.** The multinomial central limit theorem and bounded scaled fourth moments apply to the $n-1$ signed neighboring differences. Each has limiting variance $2/n$ after division by $\sqrt N$. Adjacent normalized differences have correlation $-1/2$. Disjoint differences are independent in the Gaussian limit. Consequently $V(N,n)/N\to 2A(n-1)/n+4B(n-2)/n=S-C_1/n<S$, including $n=2$.
+1. **Fixed $n$.** Let $M\sim\operatorname{Pois}(N)$ be independent of an iid sequence of uniform bin labels. Construct $T_{N,n}$ and $T_{M,n}$ from prefixes of this sequence. Conditionally on $M$, the signed count difference at any edge changes by a sum of $|M-N|$ centered increments of variance $2/n$, up to an overall sign. The reverse triangle inequality for absolute values and Cauchy–Schwarz over the $n-1$ edges give
+   $$
+   E[(T_{M,n}-T_{N,n})^2]\le \frac{2(n-1)^2}{n}E|M-N|\le 2n\sqrt N .
+   $$
+   Centering is an orthogonal projection in $L^2$, so the standard deviations divided by $\sqrt N$ differ by at most $\sqrt{2n}\,N^{-1/4}$. Poisson splitting makes the $n$ bin counts for the random prefix independent $\operatorname{Pois}(t)$ variables. Its variance divided by $N$ is exactly $(P_t+2Q_t)/t-(P_t+4Q_t)/(nt)$. As $N\to\infty$ with $n$ fixed, the first term tends to $S$, since it equals $F(t)+4p_0^2$, while the second term has limit inferior at least $(2-4/\pi)/n>0$. Both normalized standard deviations are bounded, so the difference of their squares tends to zero as well. This gives a strict asymptotic gap below $S$ for each fixed $n$, including $n=2$.
 2. **$n\to\infty$, $t\to t_0\in(0,\infty)$.** The exact disjoint covariance formula below gives $V(N,n)/N\to F(t_0)$. For $t_0\in[1/64,400]$ the finite certificate gives $F(t_0)\le 1.052259116<S$. The Fourier estimate covers $t_0\ge400$. For $t_0\le1/64$, the next bound gives $F(t_0)\le48t_0\le3/4$.
 3. **$t\to0$.** Delete one ball and keep the other $N-1$ balls fixed. Inserting the ball changes $T$ by at most two. If its bin is interior and its bin and two neighbors were empty, it adds exactly two. Two independent resampled locations give the same value unless at least one hits an endpoint or lies within distance one of another ball. This exceptional event has probability at most $2(2+3(N-1))/n$. The squared change is at most $16$. The Efron–Stein inequality yields $V(N,n)/N\le16(3N-1)/n$, which tends to zero.
 
