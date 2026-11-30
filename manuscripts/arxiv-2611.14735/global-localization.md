@@ -49,6 +49,13 @@ Three boundary cases complete the argument.
 
 For each fixed $N\ge2$ this last bound implies $V(N,n)\to0$ as $n\to\infty$. At $n=2$ the outcomes $(N,0)$ and $(N-1,1)$ have different statistics and positive probabilities. Hence the maximum is attained. If the asserted absolute bounds failed, one could take $N_j\to\infty$ and maximizers with $n_j/\sqrt{N_j}$ tending to zero or infinity along a subsequence. Pass to a further subsequence on which $n_j$ is constant or tends to infinity and $N_j/n_j$ has a limit in $[0,\infty]$. Every possibility was excluded above. This proves the theorem.
 
+**Corollary (the global asymptotic constant).** For every choice of a maximizing integer $n_N$,
+$$
+ \frac{n_N}{\sqrt N}\longrightarrow \sqrt{C_1/\beta_1}=4.0053597405\ldots,\qquad
+ \beta_1=\frac{8\sqrt3-9}{18\pi}.
+$$
+Indeed, the theorem places all these ratios in a fixed compact subinterval of $(0,\infty)$. Enlarge that interval to contain $\sqrt{C_1/\beta_1}$ in its interior. The uniform expansion of Banić and Elezović, Theorem 4.10, identifies the order-$N^{-1/2}$ loss there as $C_1/x+\beta_1x$, where $x=n/\sqrt N$. This continuous function has a unique minimum at $\sqrt{C_1/\beta_1}$. On the complement of any neighborhood of that point in the compact interval it exceeds its minimum by a positive amount. The uniform remainder tends to zero after multiplication by $\sqrt N$, and rounding the minimizer to the nearest admissible bin count introduces an $o(1)$ change in the rescaled loss. This proves convergence for every global maximizer. The constant and the compact-interval expansion are due to Banić and Elezović.
+
 ## An exact formula for the disjoint covariance
 
 Write $d\tau(u)=du/(2\pi)$ on $[-\pi,\pi]$, $h(u)=1-\cos u$, $a(u)=2h(u)/n$. For signed differences $D_1,D_2$ from disjoint pairs of bins, the joint one-step characteristic function is $1-a(u)-a(v)$ and is even in each argument. The squared finite geometric sum gives $\int(1-\cos(ku))/h(u)\,d\tau(u)=|k|$ for integer $k$. Apply it to both differences, take expectations, and subtract the product of marginal expectations. Subtracting the $N$th powers of $1-a(u)-a(v)$ and $(1-a(u))(1-a(v))$ gives their absolute-value covariance
