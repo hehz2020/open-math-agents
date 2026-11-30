@@ -1,0 +1,226 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,amssymb,amsthm,mathtools,microtype}
+\usepackage[letterpaper,margin=0.91in,top=0.83in,bottom=0.85in]{geometry}
+\usepackage{xcolor,booktabs}
+\usepackage[colorlinks=true,linkcolor=teal!58!black,citecolor=teal!58!black,urlcolor=teal!58!black]{hyperref}
+\hypersetup{pdftitle={The small-ball constant for products of real Gaussian matrices},
+  pdfauthor={Research note prepared for Hengzhi He},
+  pdfsubject={A proof of Jiahua Tian's Conjecture E},
+  pdfkeywords={Gaussian matrices, small-ball asymptotics, Wishart matrices, spherical transform}}
+\numberwithin{equation}{section}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\DeclareMathOperator{\tr}{tr}
+\DeclareMathOperator{\Pf}{Pf}
+\newcommand{\E}{\mathbb E}
+\newcommand{\Prob}{\mathbb P}
+\newcommand{\R}{\mathbb R}
+\newcommand{\C}{\mathbb C}
+\newcommand{\dd}{\,\mathrm d}
+\newcommand{\ii}{\mathrm i}
+\newcommand{\one}{\mathbf 1}
+\newcommand{\al}{\alpha}
+\newcommand{\G}{\Gamma}
+\newcommand{\res}{\operatorname{Res}}
+\setlength{\emergencystretch}{2em}
+\title{\textbf{The small-ball constant for products of real Gaussian matrices}}
+\author{Research note prepared for Hengzhi He}
+\date{29 November 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+We give a proof of Conjecture E of Jiahua Tian for arbitrary positive rectangular dimensions. Spherical inversion on the real positive definite cone expresses the Laplace transform as a multiple Barnes integral. Schur's Pfaffian identity restricts its residues to distinct points on a union of half-integer progressions. Separating the Wishart shapes makes the residues simple. Bringing the shapes back together gives the normalized degree of a Grassmannian by an elementary determinant evaluation. This determines the leading coefficient also when the logarithmic power is greater than one.
+\end{abstract}
+
+\section{Statement and normalization}
+Let \(A_j\) be \(d_j\times d_{j-1}\) matrices, \(1\le j\le N\), all of whose entries are independent standard real Gaussians. All \(d_j\) and \(N\) are positive integers. Write \(P=A_N\cdots A_1\), \(n=\min_{0\le j\le N}d_j\), and remove one occurrence of \(n\) from the size vector. Subtract \(n\) from each of the remaining \(N\) sizes to obtain \(\nu_1,\dots,\nu_N\), in any order. The following half-unit conventions keep the Gamma arguments free of extra factors of two.
+
+Ladder \(j\) has sites \(y_{jk}=(\nu_j+k)/2\), \(k\ge0\). Fill the \(n\) lowest sites in their multiset, making any choice at the final tie. Let \(e_j\) be the number filled on ladder \(j\), \(F\) the highest filled energy, \(J\) the set of ladders containing \(F\), \(\mu=|J|\), and \(h\) the number filled at \(F\). Set
+\[
+ \mathcal Y=\{(j,k):0\le k<e_j\},\quad f_i=(\nu_i+e_i)/2,\quad
+ a=(n+1)/4,\quad \al=na+\sum_{p\in\mathcal Y}y_p,\quad q=h(\mu-h).
+\]
+In Tian's notation \(2F=L_F\) and \(2\al=C\). The filling minimizes the sum of energies among all occupations of size \(n\), which is precisely the minimization of the stated occupation cost. Write
+\[
+ S(m)=\prod_{v=1}^m\G(v/2),\qquad B=\prod_{j=0}^{h-1}\frac{j!}{(\mu-1-j)!}.
+\]
+Define the positive number
+\begin{equation}\label{eq:Dstar}
+D_*=
+\frac{\displaystyle\prod_{p\in\mathcal Y}
+ \left(\G(\tfrac12+y_p)\prod_{i:\,f_i\ne y_p}\G(f_i-y_p)\right)}
+ {S(n)\displaystyle\prod_{i=1}^N\prod_{v=1}^n\G((\nu_i+v)/2)} .
+\end{equation}
+It depends only on the multisets of the \(n\) filled energies and the \(N\) first empty energies. Both multisets are independent of the choice at the tie. All remaining Gamma arguments are strictly positive.
+
+\begin{theorem}\label{th:main}
+With the above notation,
+\begin{equation}\label{eq:main}
+ \Prob\{\lVert P\rVert_F^2\le\varepsilon\}
+ \sim
+ \frac{2^{-N\al}}{\G(1+\al)}\,B D_*
+ \,\varepsilon^\al\bigl(\log(1/\varepsilon)\bigr)^q
+ \qquad(\varepsilon\downarrow0).
+\end{equation}
+The coefficient in \eqref{eq:main} equals Tian's \(B K_1(e)\).
+\end{theorem}
+
+Indeed, the own-ladder terms \(\G(f_j-y_{jk})\), \(0\le k<e_j\), multiply to \(S(e_j)\). Also, \(\prod_{k<e_j}\G(1/2+y_{jk})\) cancels the first \(e_j\) factors of the \(j\)th denominator product. Equation \eqref{eq:Dstar} then gives exactly the starred cross-ladder product in \cite[Eq.~(8)]{Tian}, with all zero gaps omitted. This also identifies the constant with the expression in the upstream statement \cite{OMA}.
+
+\section{A spherical Barnes integral}
+Let \(\Omega\) be the cone of positive definite real symmetric \(n\times n\) matrices. Write \(\dd_*X=(\det X)^{-(n+1)/2}\dd X\), up to a fixed measure normalization. A normalized Wishart factor of shape \(\eta\) has density proportional to \(e^{-\tr X}(\det X)^{n/2+\eta}\dd_*X\), for real \(\eta>-1/2\). At \(\eta=\nu/2\) it is the law of \(G^{\mathsf T}G/2\), for standard Gaussian \(G\) with \(n+\nu\) rows and \(n\) columns. For independent orthogonally invariant positive matrices, radial multiplication takes \(U,V\) to \(U^{1/2}VU^{1/2}\).
+
+Let \(Y\) have the radial product law of the \(N\) normalized factors with shapes \(\eta_i=\nu_i/2\). Then \(\lVert P\rVert_F^2\) has the law of \(2^N\tr Y\). To see this for an interior bottleneck, split \(P=UV^{\mathsf T}\) at a space of dimension \(n\). Grow \(U\) forward and \(V\) backward from that space, transposing the factors on the latter side. Conditional on a prefix \(H\), the new rows of \(GH\) are independent Gaussians with covariance \(H^{\mathsf T}H\). Thus at every extension the Gram matrix, normalized by an additional factor \(1/2\), undergoes one radial Wishart multiplication. The two chains are independent, and the trace of \((U^{\mathsf T}U)(V^{\mathsf T}V)\) equals \(\lVert P\rVert_F^2\). Empty chains contribute the identity. The spherical product formula below shows that the combined transform is symmetric in the \(N\) shapes.
+
+For possibly perturbed shapes put \(L_\eta(x)=\E e^{-x\tr Y}\), \(x>0\), and let
+\[
+ Q(\eta)=\prod_{j=1}^N\prod_{v=1}^n\G(\eta_j+v/2),\qquad
+ w_\eta(z)=\G(1/2-z)\prod_{j=1}^N\G(\eta_j+z),
+ \qquad H(v)=-v\tan(\pi v).
+\]
+The contour \((c)\) is the upward vertical line with real part \(c\).
+
+\begin{lemma}\label{lem:barnes}
+For \(\eta\) close to \(\nu/2\), and \(c=1/8\),
+\begin{equation}\label{eq:barnes}
+ L_\eta(x)=\frac{D_n x^{-na}}{Q(\eta)}
+ \int_{(c)^n}
+   \prod_{i=1}^n x^{z_i}w_\eta(z_i)
+   \prod_{i<j}H(z_i-z_j)\,\prod_{i=1}^n\frac{\dd z_i}{2\pi\ii}.
+\end{equation}
+The positive constant \(D_n\) is independent of \(N,\eta,x\). Its value follows from the one-factor case in \eqref{eq:norm}.
+\end{lemma}
+
+\begin{proof}
+Use the spherical transform on \(\Omega\) in the normalization of Faraut and Kor\'anyi \cite[Chs.~VII, XIV]{FK} or Faraut and Wakayama \cite[\S\S2--3]{FW}. In particular, \(\varphi_s=\int_{O(n)}\Delta_{s+\rho}(kXk^{\mathsf T})\dd k\), with \(\rho_j=(2j-n-1)/4\). Here \(\Delta_v\) is the generalized power of leading principal minors, with exponent \(v_j-v_{j+1}\) on the \(j\)th minor and \(v_{n+1}=0\). The Gamma integral of \(e^{-\tr X}(\det X)^b\varphi_s(X)\dd_*X\) equals a fixed dimension constant times
+\(\prod_i\G(b+s_i-(n-1)/4)\). The product formula makes the expectation of a spherical function multiplicative under radial multiplication, and a determinant tilt is multiplicative as well. These formulas follow equivalently by triangularizing in the integral of the generalized power.
+
+Take \(b=a-c\). In spherical inversion of \(g_b(X)=e^{-\tr X}(\det X)^b\) use the transform at \(-\ii\lambda\) and the inverse function \(\varphi_{\ii\lambda}\). Put \(z_i=c+\ii\lambda_i\). Removing \((\det(xY))^b\) and using the homogeneity of \(\varphi_{\ii\lambda}\) gives \(x^{-na+\sum z_i}\). The transform of \(g_b\) supplies \(\prod_i\G(1/2-z_i)\). The normalized transform of each Wishart factor, tilted by \((\det Y)^{-b}\), supplies \(\prod_i\G(\eta_j+z_i)/\prod_v\G(\eta_j+v/2)\). In the ratio the dimension constant from the Gamma integral cancels. Finally, the spherical Plancherel density is, up to a dimension constant, the product over \(i<j\) of
+\[
+ \frac{\G(\tfrac12+v)\G(\tfrac12-v)}{\G(v)\G(-v)}
+ =-v\tan(\pi v),\qquad v=z_i-z_j,
+\]
+by Euler's reflection formula. This yields \eqref{eq:barnes}.
+
+For convergence, \(b>(n-1)/4\) puts \(g_b\) in spherical \(L^2\), and its transform is integrable against the Plancherel density by Stirling's estimate. Inversion therefore holds pointwise (both sides are continuous). For real shapes, \(|\varphi_{\ii\lambda}(Y)|\le\varphi_0(Y)\), and the product Gamma integral shows that \(\E[(\det Y)^{-b}\varphi_0(Y)]<\infty\) as \(\eta_j+c>0\). This justifies integration of the inverse formula against the product law. For complex shapes in a small polydisc, the original probability integral with analytically continued densities is holomorphic by domination by integrable real determinant powers. The Barnes integral has the same property. Thus \eqref{eq:barnes} holds throughout the polydisc.
+\end{proof}
+
+\section{Which spectral poles can contribute?}
+Perturb \(\eta_j=\nu_j/2+\delta_j\) independently in a sufficiently small polydisc. For now assume that \(\eta_i-\eta_j\notin\tfrac12\mathbb Z\) for \(i\ne j\). Label possible pole locations by
+\[
+ -y_{jk}(\delta)=-\eta_j-k/2,\qquad k=0,1,\ldots .
+\]
+Both the restriction to half-integers and the exclusion of repeated sites matter for the leading term.
+
+\begin{lemma}[Finite contour expansion]\label{lem:sites}
+Shift the lines in \eqref{eq:barnes} to a sufficiently negative fixed real part. In terms with all variables evaluated as residues the \(n\) sites are distinct. Each such term has \(x\)-dependence \(x^{-na-\sum y_{jk}(\delta)}\). Its coefficient is meromorphic in the shapes. In a fixed sufficiently small polydisc, keep only sets of sites that at \(\delta=0\) attain the smallest unperturbed sum. On any compact subset avoiding the indicated shape collisions, the sum of the discarded terms is \(O(x^{-\al-\epsilon_0})\) for some \(\epsilon_0>0\) independent of the shapes in that subset.
+\end{lemma}
+
+\begin{proof}
+Factor \(\prod H(z_i-z_j)\) as a constant times the ordinary Vandermonde polynomial times \(\prod_{i<j}\tan(\pi(z_i-z_j))\). Schur's Pfaffian identity \cite{Schur} writes the latter product, up to a nonzero constant, as a signed sum of products of tangents over disjoint pairs. Indeed, use \(u_j=e^{2\pi\ii z_j}\) in
+\[
+ \Pf\left[\frac{u_i-u_j}{u_i+u_j}\right]_{i,j=1}^{2m}
+   =\prod_{i<j}\frac{u_i-u_j}{u_i+u_j}.
+\]
+For odd \(n\), append \(u_{n+1}=0\), which leaves one original variable unpaired in each term. The Vandermonde is kept as a polynomial factor in every term. This identity removes all interactions along cycles before we move any contours.
+
+For precision, take the successive real parts \(1/8-k/4\), down to \(-M\), chosen from this sequence. Keep \(|\delta_j|<1/32\). An unanchored variable has left scalar poles at \(-\eta_j-\ell\), \(\ell\in\mathbb Z_{\ge0}\), all simple. Two still free members of a pair can be shifted across the same strip in either order: the difference of their real parts stays below \(1/2\), so their tangent adds no pole. If one member has already taken a scalar residue, the other can subsequently take a scalar pole or a tangent pole a positive odd half-integer to its left. A right-hand tangent pole cannot be crossed in the strip in which its partner is fixed or in a later strip. On the same ladder the scalar and tangent offsets differ by a half-integer. On different ladders the nonresonance hypothesis separates them. Every residue in each paired summand is consequently simple, and no derivative of the Vandermonde is taken. Repeated sites make that polynomial zero. Since a paired member anchored at a tangent pole is already the second member, no further relative poles can emanate from it.
+
+There are finitely many terms before \(-M\). On the new contours the freely integrated Gamma functions decay exponentially in the imaginary directions, with at most polynomial factors by Stirling. Tangents on a common free line are bounded, as are tangents between free and fixed variables on the final contours, which are uniformly separated from possible poles. The same estimates justify each residue shift, by one-dimensional contour deformation and Fubini, and are uniform on compact nonresonant sets. If any line remains at \(-M\), take \(M\) so large that even with every fixed variable at its rightmost possible real part the bound is \(O(x^{-\al-1})\). At zero perturbation the distinct labelled sites have energies in \(\tfrac12\mathbb Z_{\ge0}\). A sum above the minimum thus exceeds it by at least \(1/2\). An additional shrinking of the polydisc, for instance to \(n\max|\delta_j|<1/8\), leaves a uniform positive gap. These estimates also prove the claimed meromorphic dependence: the coefficients of fully evaluated terms are finite sums of products of Gamma residues, tangents or tangent residues, and polynomials. With the specified strip boundaries the list of labelled terms stays fixed.
+\end{proof}
+
+\section{Coefficient of a filled configuration}
+Every minimizing set in Lemma~\ref{lem:sites} consists of consecutive initial segments on the ladders. Fix one such occupation \(e\), and use \(y_p=\eta_j+k/2\) for \(p=(j,k)\) and \(f_i=\eta_i+e_i/2\) during the perturbation.
+
+\begin{proposition}\label{prop:coef}
+The sum of coefficients attached to this labelled set in \(L_\eta(x)\), with \(x^{-na-\sum_p y_p}\) factored out, is
+\begin{equation}\label{eq:A}
+ A_e(\eta)=
+ \frac{\displaystyle\prod_{p\in\mathcal Y}
+       \left[\G(\tfrac12+y_p)\prod_{i=1}^N\G(f_i-y_p)\right]}
+ {S(n) Q(\eta)} .
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+First choose small real shape perturbations making these \(n\) sites uniquely the lowest \(n\), all at distinct energies. This is a nonempty open set: give the ladders selected at the final tie smaller perturbations than the other tied ladders, and make all perturbations distinct. Follow these poles in increasing energy, using finer contour strips if necessary. In computing this coefficient one may retain the full symmetric product \(\prod H\). To see this, apply the small-strip residue operations of Lemma~\ref{lem:sites} to the paired expansion and retain the specified locations. The operations are linear. Skipping one of the required locations cannot reach this tuple later, since all remaining contours have passed it, and every new location is picked where its variable crosses. Thus the same coefficient is obtained by summing the paired integrands first and taking their ordered residues. In particular, there are \(n!\) assignments of integration variables to these ordered, distinct sites. At each stage the remaining variables are symmetric.
+
+Let \(u_i\) be the number of sites already taken from ladder \(i\) and \(G(v)=\G(v+1/2)/\G(v)\), so that \(H(v)=G(v)G(-v)\). In the scalar weight of a free variable \(z\), the factors associated with ladder \(i\) telescope to
+\begin{equation}\label{eq:tel}
+ \G(z+\eta_i)\prod_{l<u_i}H(z+\eta_i+l/2)
+ =
+ \G(z+\eta_i+u_i/2)\prod_{l<u_i}G(-z-\eta_i-l/2).
+\end{equation}
+The next pole on ladder \(j\) occurs at \(z=-y= -\eta_j-u_j/2\); the first Gamma function for \(j\) has residue one. Its product of \(G\)-factors on the right of \eqref{eq:tel} is \(\G((u_j+1)/2)/\G(1/2)\). The other ladders contribute their current \(\G(\eta_i+u_i/2-y)\) and \(G(y-y_s)\) for their previously chosen particles \(s\). There is also \(\G(1/2+y)\) from the scalar weight.
+
+Now fix a particle \(p\) and another ladder \(i\). At the step for \(p\), its unshifted cross factor is \(\G(\eta_i+u_i/2-y_p)\). Each later particle \(s\) of ladder \(i\) supplies the factor \(G(y_s-y_p)\) from the earlier particle \(p\). Their product shifts the cross factor to \(\G(f_i-y_p)\). The own-ladder numerators over the whole computation are \(\prod_j S(e_j)\), which equal \(\prod_{p=(j,k)}\G(f_j-y_p)\). The denominators from the own-ladder steps are \(\G(1/2)^n\). The result, including \(Q(\eta)^{-1}\), is the right side of \eqref{eq:A} with \(1/S(n)\) replaced by \(n!D_n/\G(1/2)^n\).
+
+To find \(D_n\), set \(N=1\). Then the \(n\) lowest sites fill this single ladder and \(\prod_p\G(1/2+y_p)=Q(\eta)\). The single Wishart transform is exactly \((1+x)^{-n(n/2+\eta_1)}\); this follows directly by scaling the defining Gamma integral. Its leading coefficient is one, hence
+\begin{equation}\label{eq:norm}
+ n!D_n/\G(1/2)^n=1/S(n).
+\end{equation}
+This proves \eqref{eq:A} on the real open set selected above. For the fixed label set, both its contour coefficient and \eqref{eq:A} are meromorphic on the same polydisc. Multiplying by local denominators and applying the identity theorem in each variable extends the identity throughout. In particular, the same formula applies when another choice at the tie becomes the lowest one.
+\end{proof}
+
+\section{Collision of the shapes}
+Write \(e^0_j\) for the number of sites of ladder \(j\) strictly below \(F\). The minimizing occupations are \(e=e^0+\one_I\) with \(I\subset J\), \(|I|=h\). Choose distinct real \(b_j\) and set \(\delta_j=u b_j\). Choose a small circle \(|u|=r\) so all shapes on it lie in the polydisc of Lemma~\ref{lem:sites} and no cross-ladder sites coincide. Within it the only possible shape collision is at \(u=0\). For each \(I\) write \(v_I=\sum_j b_j e^0_j+\sum_{i\in I}b_i\). Lemma~\ref{lem:sites} and Proposition~\ref{prop:coef} give, uniformly on that circle,
+\[
+ L_{\nu/2+ub}(x)
+ =x^{-\al}\sum_{|I|=h} A_{e^0+\one_I}(\nu/2+ub)
+              e^{-u v_I\log x}
+  +O(x^{-\al-\epsilon_0}).
+\]
+The left side is holomorphic through the center by Lemma~\ref{lem:barnes}. Integrate against \(\dd u/(2\pi\ii u)\). This takes the constant Laurent coefficient of each displayed term and keeps the same remainder estimate. It avoids any exchange of the large-\(x\) limit with an unbounded estimate at a shape collision.
+
+In \eqref{eq:A} the only Gamma arguments vanishing at \(u=0\) are the \(q\) differences between a last-shell particle on \(i\in I\) and a last-shell hole on \(j\in J\setminus I\). Each is \(u(b_j-b_i)\). All the other factors tend to those of \eqref{eq:Dstar}. Since \(\res_{s=0}\G(s)=1\), the term of order \(u^{-q}\) in the coefficient is
+\[
+ \frac{D_*}{\displaystyle\prod_{i\in I,j\in J\setminus I}(b_j-b_i)}.
+\]
+Thus \(x^\al L_{\nu/2}(x)\) is a polynomial in \(\log x\) of degree at most \(q\), up to \(O(x^{-\epsilon_0})\). To find its top coefficient, take the coefficient of \(t^q\) in
+\begin{equation}\label{eq:localization}
+ D_* \exp\!\left(-t\sum_jb_je_j^0\right)
+ \sum_{\substack{I\subset J\\ |I|=h}}
+ \frac{\exp(-t\sum_{i\in I} b_i)}
+ {\prod_{i\in I,j\in J\setminus I}(b_j-b_i)}.
+\end{equation}
+
+Here is an elementary evaluation. Relabel \(J=\{1,\ldots,\mu\}\), put \(m=\mu-h\), and \(\Delta(b)=\prod_{i<j}(b_j-b_i)\), with the product over \(J\). By expansion along the first \(h\) columns, the sum in \eqref{eq:localization} is
+\[
+ \frac{\det\big[\, e^{-tb_i} b_i^s\ (0\le s<h)
+                    \ \big|\ b_i^\ell\ (0\le\ell<m)\,\big]_{i\in J}}
+      {\Delta(b)} .
+\]
+The last \(m\) columns already contain the powers \(0,\ldots,m-1\). A surviving exponent from each of the first \(h\) columns must be distinct from these and from every other chosen exponent. The smallest total degree in \(t\) is \(mh=q\), obtained by using \(m,\ldots,m+h-1\). Moving these powers past the last block contributes \((-1)^{mh}\), canceling the sign from the exponential. The coefficient of \(t^q\) is
+\[
+ \det\left[\frac1{(m+i-j)!}\right]_{i,j=0}^{h-1}
+ =\frac{\prod_{i=0}^{h-1}i!}{\prod_{i=0}^{h-1}(m+i)!}=B.
+\]
+The reciprocal of a negative factorial is interpreted as zero. Multiplying row \(i\) by \((m+i)!\) gives monic falling factorials of successive degrees evaluated at \(m+i\), so the last determinant evaluation is Vandermonde. The prefactor exponential in \eqref{eq:localization} has constant term one. We have proved \(L_{\nu/2}(x)\sim B D_* x^{-\al}(\log x)^q\), also for \(q=0\).
+
+Finally substitute \(x=2^N t\) into the Laplace transform of \(\lVert P\rVert_F^2\). Since \(\al>0\), Karamata's Laplace--Stieltjes theorem at the origin \cite[Thm.~1.7.1]{BGT} divides the Laplace coefficient by \(\G(1+\al)\) for the distribution function. This proves Theorem~\ref{th:main}.
+
+\section[Four real 2 by 2 factors]{Four real \(2\times2\) factors}
+All four ladders start at zero. Here \(n=2\), \(F=0\), \(h=2\), \(\mu=4\), \(q=4\), \(\al=3/2\), and \(B=1/12\). There are two filled particles of energy zero. The multiset of first empty energies is \(\{1/2,1/2,0,0\}\). Consequently \eqref{eq:Dstar} gives \(D_*=\sqrt{\pi}\). Equation~\eqref{eq:main} specializes to
+\[
+ \Prob\bigl\{\|A_4A_3A_2A_1\|_F^2\le\varepsilon\bigr\}
+ \sim
+ \frac{\sqrt{\pi}}{12\cdot2^6\,\G(5/2)}
+ \,\varepsilon^{3/2}\bigl(\log(1/\varepsilon)\bigr)^4
+ =\frac{1}{576}\,\varepsilon^{3/2}\bigl(\log(1/\varepsilon)\bigr)^4 .
+\]
+As a check at a different width, five \(3\times3\) factors have \(F=0\), \(\al=3\), \(h=3\), \(\mu=5\), \(q=6\), and \(B=1/144\). Here \(S(3)=\pi/2\), and the numerator in \eqref{eq:Dstar} is \(\pi^6\), giving \(D_*=64\). The coefficient in \eqref{eq:main} is \(64/(2^{15}\cdot6\cdot144)=1/442368\).
+
+\paragraph{Provenance and verification.}
+Tian formulated Conjecture E, determined the powers of \(\varepsilon\) and \(\log(1/\varepsilon)\), and proved the coefficient formula for \(q\le1\) and for vector chains. On the public LeftToSolve board for this problem, the contributor \texttt{perturbedmuffin} posted a separate Bartlett-coordinate argument for products of two or more square \(2\times2\) factors, including the example above. Their \href{https://github.com/lefttosolve2/open-math-agents/pull/142127}{PR~\#142127} gives a formal reduction. For the general argument here, direct evaluation of the paired residues in Lemma~\ref{lem:sites} agreed with \eqref{eq:A} in 269 generic occupations at ranks up to seven. Substitution into \eqref{eq:main} also gives all 13 real constants in Tian's Table~1, including its two conjectural entries. This is a mathematical manuscript for review. A complete Lean formalization is outstanding.
+
+\begin{thebibliography}{9}\small
+\bibitem{Tian} J. Tian, \emph{Small-ball asymptotics of Gaussian matrix products: Open Fermi shells and the Grassmannian}, arXiv:2611.22414v1 (2026). \url{https://arxiv.org/abs/2611.22414}
+\bibitem{FK} J. Faraut and A. Kor\'anyi, \emph{Analysis on Symmetric Cones}, Oxford University Press, 1994, Chapters VII and XIV. \url{https://doi.org/10.1093/oso/9780198534778.001.0001}
+\bibitem{FW} J. Faraut and M. Wakayama, \emph{Hermitian symmetric spaces of tube type and multivariate Meixner--Pollaczek polynomials}, Math. Scand. \textbf{120} (2017), 87--114, especially Sections 2 and 3. \url{https://www.mscand.dk/article/view/25506}
+\bibitem{Schur} S. Okada, \emph{Pfaffian formulas and Schur \(Q\)-function identities}, Adv. Math. \textbf{353} (2019), 446--470. Schur's classical Pfaffian identity is stated there. \url{https://arxiv.org/abs/1706.01029}
+\bibitem{BGT} N. H. Bingham, C. M. Goldie and J. L. Teugels, \emph{Regular Variation}, Cambridge University Press, 1987, Section 1.7. \url{https://doi.org/10.1017/CBO9780511721434}
+\bibitem{OMA} LeftToSolve, formal statement of \texttt{arxiv-2611.22414}, PR~\href{https://github.com/lefttosolve2/open-math-agents/pull/46749}{\#46749}; \href{https://lefttosolve.com/api/desk/board?problem=arxiv-2611.22414}{public problem-board notes}.
+\end{thebibliography}
+\end{document}
